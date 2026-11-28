@@ -402,8 +402,12 @@
   background: var(--solid);
   box-shadow: var(--card-shadow);
   cursor: pointer;
-  overflow: hidden;
+  /* visible: hidden clipped the "⋯" menu; the progress bar rounds its own corners instead. */
+  overflow: visible;
   transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease), transform 0.2s var(--ease);
+}
+.st-scene:has(.st-menu) {
+  z-index: 5;
 }
 .st-scene:hover {
   border-color: color-mix(in srgb, var(--hue) 35%, var(--border));
@@ -567,11 +571,13 @@
 }
 .st-scene-progress {
   position: absolute;
-  left: 0;
-  right: 0;
+  /* Inset past the card's rounded corners, which no longer clip it. */
+  left: 16px;
+  right: 16px;
   top: 0;
   height: 3px;
   overflow: hidden;
+  border-radius: 0 0 3px 3px;
   background: color-mix(in srgb, var(--hue) 15%, transparent);
 }
 .st-scene-progress i {
@@ -2657,8 +2663,41 @@ fieldset.gd-field {
   }
 }
 
-/* Step/condition card ⋯ menu: drop down under the button instead of popping above the card. */
-.studio .action-step-card .scene-menu {
+.studio .timeline-step.is-dragging .action-step-card {
+  opacity: 0.4;
+}
+.studio .drag-handle {
+  /* Lets a finger drag the handle instead of scrolling the panel. */
+  touch-action: none;
+  user-select: none;
+}
+.studio .drag-handle:active {
+  cursor: grabbing;
+}
+.studio .timeline-step.drop-before::after,
+.studio .timeline-step.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 40px;
+  right: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.studio .timeline-step.drop-before::after {
+  top: -7px;
+}
+/* Each card carries a 12px bottom margin, so both lines sit in the middle of that gap. */
+.studio .timeline-step.drop-after::after {
+  bottom: 5px;
+}
+
+/* Step/condition card ⋯ menu: drop down under the button instead of popping above the card.
+   Editor headers sit at the top of an overflow: hidden panel, so their "⋯" menu must open down too. */
+.studio .action-step-card .scene-menu,
+.studio .scene-editor-header .scene-menu,
+.studio .scene-panel > header .scene-menu {
   top: calc(100% + 4px);
   bottom: auto;
   z-index: 30;

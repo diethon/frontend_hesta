@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { sceneRunMessage } from '../scene/sceneRunMessage';
+import { runSucceeded, sceneRunMessage } from '../scene/sceneRunMessage';
 import { useNavigate } from 'react-router';
 import { Icon, type IconName } from './HomeIcons';
 import type { SceneResponse } from '../../types/scene';
@@ -37,25 +37,38 @@ export const HomeQuickScenes: React.FC<HomeQuickScenesProps> = ({
 }) => {
   const navigate = useNavigate();
   const [executingSceneId, setExecutingSceneId] = useState<string | null>(null);
+  const [successSceneId, setSuccessSceneId] = useState<string | null>(null);
+  const [failedSceneIds, setFailedSceneIds] = useState<Record<string, boolean>>({});
   const [turningOffLights, setTurningOffLights] = useState(false);
 
+  // Mirrors ScenePage.handleRun so both pages report a run the same way.
   const handleExecuteScene = async (scene: SceneResponse) => {
     if (!homeId) {
       notify.info('Hãy chọn hoặc tạo một ngôi nhà trước.');
+      return;
+    }
+    if (executingSceneId) return;
+    if (!scene.actions?.length) {
+      notify.info('Kịch bản chưa có hành động nào để thực thi');
       return;
     }
 
     setExecutingSceneId(scene.id);
     try {
       const res = await executeScene(homeId, scene.id);
+      const isOk = runSucceeded(res);
+      setFailedSceneIds((prev) => ({ ...prev, [scene.id]: !isOk }));
       const msg = sceneRunMessage(scene, res);
       notify[msg.kind](msg.text);
+      if (isOk) {
+        setSuccessSceneId(scene.id);
+        window.setTimeout(() => setSuccessSceneId((prev) => (prev === scene.id ? null : prev)), 1400);
+      }
     } catch (err: unknown) {
-      notify.error(getErrorMessage(err, `Lỗi khi kích hoạt "${scene.name}"`));
+      setFailedSceneIds((prev) => ({ ...prev, [scene.id]: true }));
+      notify.error(getErrorMessage(err, 'Lỗi khi kích hoạt kịch bản'));
     } finally {
-      setTimeout(() => {
-        setExecutingSceneId((prev) => (prev === scene.id ? null : prev));
-      }, 1000);
+      setExecutingSceneId(null);
     }
   };
 
@@ -64,6 +77,7 @@ export const HomeQuickScenes: React.FC<HomeQuickScenesProps> = ({
       notify.info('Chức năng tắt đèn không khả dụng.');
       return;
     }
+    if (turningOffLights) return;
     setTurningOffLights(true);
     try {
       await onTurnOffAllLights();
@@ -108,6 +122,13 @@ export const HomeQuickScenes: React.FC<HomeQuickScenesProps> = ({
         {scenes.map((scene) => {
           const isExecuting = executingSceneId === scene.id;
           const icon = resolveSceneIcon(scene.name, scene.icon);
+          const statusText = isExecuting
+            ? 'Đang chạy…'
+            : successSceneId === scene.id
+            ? 'Đã chạy xong'
+            : failedSceneIds[scene.id]
+            ? 'Lần chạy gần nhất lỗi'
+            : scene.description || `${scene.actions?.length || 0} hành động`;
 
           return (
             <button
@@ -115,6 +136,8 @@ export const HomeQuickScenes: React.FC<HomeQuickScenesProps> = ({
               type="button"
               className={`scene-button glass-g1 shrink-0 min-w-[195px] sm:min-w-0 ${isExecuting ? 'applied' : ''}`}
               onClick={() => handleExecuteScene(scene)}
+              disabled={executingSceneId !== null}
+              aria-busy={isExecuting}
               title={scene.description || `Kích hoạt kịch bản ${scene.name}`}
             >
               <span>
@@ -123,10 +146,12 @@ export const HomeQuickScenes: React.FC<HomeQuickScenesProps> = ({
 
               <div className="flex flex-col text-left overflow-hidden min-w-0">
                 <strong className="truncate">{scene.name}</strong>
-                <small className="text-[10px] text-[var(--secondary)] truncate">
-                  {isExecuting
-                    ? 'Đang áp dụng…'
-                    : scene.description || `${scene.actions?.length || 0} hành động`}
+                <small
+                  className={`text-[10px] truncate ${
+                    failedSceneIds[scene.id] && !isExecuting ? 'text-error' : 'text-[var(--secondary)]'
+                  }`}
+                >
+                  {statusText}
                 </small>
               </div>
             </button>
@@ -139,6 +164,8 @@ export const HomeQuickScenes: React.FC<HomeQuickScenesProps> = ({
             type="button"
             className={`scene-button glass-g1 shrink-0 min-w-[195px] sm:min-w-0 ${turningOffLights ? 'applied' : ''}`}
             onClick={handleTurnOffLights}
+            disabled={turningOffLights}
+            aria-busy={turningOffLights}
             title="Tắt toàn bộ đèn đang bật trong không gian"
           >
             <span className={turningOffLights ? '' : 'text-amber-500 bg-amber-500/10'}>

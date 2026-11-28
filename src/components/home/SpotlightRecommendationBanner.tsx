@@ -194,7 +194,7 @@ export const SpotlightRecommendationBanner: React.FC<SpotlightRecommendationBann
         {/* Right: Action Buttons */}
         <div className="flex items-center gap-2 self-end lg:self-center shrink-0 pt-2 lg:pt-0">
           <Link
-            to={`/homes/${encodeURIComponent(homeId)}/recommendations`}
+            to={`/homes/${encodeURIComponent(homeId)}/automation-rules?recommendation=${encodeURIComponent(recommendation.id)}`}
             className="text-xs font-semibold text-muted hover:text-text px-2.5 py-2 rounded-xl hover:bg-sidebar transition-colors hidden md:inline-flex items-center gap-1"
           >
             <span>Chi tiết</span>

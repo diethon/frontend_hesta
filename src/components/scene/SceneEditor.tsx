@@ -160,6 +160,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [stepMenuIndex, setStepMenuIndex] = useState<number | null>(null);
+  const [stepDrag, setStepDrag] = useState<{ from: number; over: number } | null>(null);
 
   // Saving states
   const [saving, setSaving] = useState(false);
@@ -267,20 +268,52 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
     notify.success(`Đã nhân bản hành động #${idx + 1}`);
   };
 
-  // Move step up / down
-  const handleMoveStep = (idx: number, direction: 'up' | 'down') => {
-    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-    if (targetIdx < 0 || targetIdx >= actions.length) return;
+  // Move a step to another position (menu up/down and drag-and-drop)
+  const handleMoveStep = (from: number, to: number) => {
+    if (to < 0 || to >= actions.length || to === from) return;
 
-    setActions((prev) => {
-      const copy = [...prev];
-      const item = copy[idx];
-      copy[idx] = copy[targetIdx];
-      copy[targetIdx] = item;
+    const move = <T,>(list: T[]) => {
+      const copy = [...list];
+      const [item] = copy.splice(from, 1);
+      copy.splice(to, 0, item);
       return copy;
-    });
+    };
+    setActions(move);
+    // Expansion is keyed by index, so it has to travel with the step.
+    setExpandedSteps((prev) =>
+      Object.fromEntries(move(actions.map((_, i) => Boolean(prev[i]))).map((open, i) => [i, open])),
+    );
     setStepMenuIndex(null);
   };
+
+  // Pointer events instead of HTML5 drag-and-drop, which never fires on touch screens.
+  const stepDragHandleProps = (idx: number) => ({
+    className: 'drag-handle',
+    title: 'Kéo để đổi vị trí',
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setStepMenuIndex(null);
+      setStepDrag({ from: idx, over: idx });
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      if (!stepDrag) return;
+      const scroller = e.currentTarget.closest('.scene-editor-content');
+      if (scroller) {
+        const { top, bottom } = scroller.getBoundingClientRect();
+        if (e.clientY < top + 48) scroller.scrollBy(0, -12);
+        else if (e.clientY > bottom - 48) scroller.scrollBy(0, 12);
+      }
+      const step = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-step-index]');
+      if (step) setStepDrag({ ...stepDrag, over: Number(step.dataset.stepIndex) });
+    },
+    onPointerUp: () => {
+      if (stepDrag) handleMoveStep(stepDrag.from, stepDrag.over);
+      setStepDrag(null);
+    },
+    onPointerCancel: () => setStepDrag(null),
+  });
 
   // Delete an action step
   const handleDeleteStep = (idx: number) => {
@@ -740,7 +773,19 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                       const iconName: IconName = getFigmaIconForDevice(act.action, dev?.name);
 
                       return (
-                        <div key={idx} className="timeline-step">
+                        <div
+                          key={idx}
+                          data-step-index={idx}
+                          className={`timeline-step ${
+                            stepDrag?.from === idx ? 'is-dragging' : ''
+                          } ${
+                            stepDrag && stepDrag.over === idx && stepDrag.from !== idx
+                              ? stepDrag.over < stepDrag.from
+                                ? 'drop-before'
+                                : 'drop-after'
+                              : ''
+                          }`}
+                        >
                           {/* Indicator Spine */}
                           <div className="timeline-spine">
                             <span className="timeline-badge">{idx + 1}</span>
@@ -776,7 +821,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                                   className="action-step-controls"
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                  <span className="drag-handle" title="Kéo để đổi vị trí">
+                                  <span {...stepDragHandleProps(idx)}>
                                     <Icon name="drag" size={16} />
                                   </span>
 
@@ -797,14 +842,14 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                                         <button
                                           type="button"
                                           disabled={idx === 0}
-                                          onClick={() => handleMoveStep(idx, 'up')}
+                                          onClick={() => handleMoveStep(idx, idx - 1)}
                                         >
                                           Di chuyển lên
                                         </button>
                                         <button
                                           type="button"
                                           disabled={idx === actions.length - 1}
-                                          onClick={() => handleMoveStep(idx, 'down')}
+                                          onClick={() => handleMoveStep(idx, idx + 1)}
                                         >
                                           Di chuyển xuống
                                         </button>
@@ -1273,6 +1318,9 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                                   >
                                     Xóa hành động
                                   </button>
+                                  <span {...stepDragHandleProps(idx)}>
+                                    <Icon name="drag" size={16} />
+                                  </span>
                                   <button
                                     type="button"
                                     className="text-xs text-[var(--accent)] font-semibold hover:underline"
