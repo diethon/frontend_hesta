@@ -35,6 +35,7 @@ export interface VoiceCommandResponse {
   audioUrl?: string | null;
   audioData?: string | null;
   subCommands?: SubCommandResult[];
+  needsFollowUp?: boolean;
 }
 
 /**
@@ -48,7 +49,10 @@ export function getTtsAudioUrl(text: string): string {
  * Gửi lệnh voice (dạng text) tới voice-service để xử lý.
  * Frontend dùng Web Speech API chuyển giọng → text, rồi gửi text về đây.
  */
-export async function processVoiceCommand(request: VoiceCommandRequest): Promise<VoiceCommandResponse> {
+export async function processVoiceCommand(
+  request: VoiceCommandRequest,
+  timeoutMs = 15000,
+): Promise<VoiceCommandResponse> {
   const response = await fetch(`${VOICE_SERVICE_URL}/api/voice/process`, {
     method: 'POST',
     headers: {
@@ -57,6 +61,7 @@ export async function processVoiceCommand(request: VoiceCommandRequest): Promise
       ...(localStorage.getItem('accessToken') ? { Authorization: `Bearer ${localStorage.getItem('accessToken')}` } : {}),
     },
     body: JSON.stringify(request),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 
   if (!response.ok) {
@@ -81,5 +86,28 @@ export async function checkVoiceServiceHealth(): Promise<boolean> {
     return data.pipelineReady === true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Lấy danh sách lệnh mẫu động dựa theo phòng, thiết bị & kịch bản thực tế của ngôi nhà.
+ */
+export async function getVoiceSuggestions(homeId: string, limit = 6): Promise<string[]> {
+  try {
+    const qs = new URLSearchParams();
+    if (homeId) qs.set('homeId', homeId);
+    qs.set('limit', String(limit));
+    const response = await fetch(`${VOICE_SERVICE_URL}/api/voice/suggestions?${qs.toString()}`, {
+      method: 'GET',
+      headers: {
+        ...(localStorage.getItem('accessToken') ? { Authorization: `Bearer ${localStorage.getItem('accessToken')}` } : {}),
+      },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return Array.isArray(data?.suggestions) ? data.suggestions.filter((s: unknown): s is string => typeof s === 'string' && s.trim().length > 0) : [];
+  } catch {
+    return [];
   }
 }
