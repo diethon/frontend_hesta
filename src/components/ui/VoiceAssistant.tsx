@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppSelector } from '../../store/hooks';
 import { selectCurrentHomeId, selectCurrentUser } from '../../store/selectors';
-import { processVoiceCommand, checkVoiceServiceHealth, getTtsAudioUrl, VOICE_SERVICE_URL } from '../../services/voiceApi';
+import { processVoiceCommand, checkVoiceServiceHealth, getTtsAudioUrl, getVoiceSuggestions, VOICE_SERVICE_URL } from '../../services/voiceApi';
 import type { VoiceCommandResponse, SubCommandResult } from '../../services/voiceApi';
 
 /* ── Trạng thái voice ── */
@@ -68,12 +68,19 @@ function polishVoiceTranscript(raw: string): string {
   const rules: Array<[RegExp, string]> = [
     [
       new RegExp(
-        `${B}(bật|mở|chạy|kích\\s+hoạt|thực\\s+thi|áp\\s+dụng|chuyển\\s+sang|đổi\\s+sang|tắt|dừng|hủy|ngưng|thoát|đóng)((?:\\s+(?:dùm|giùm|hộ|giúp|cho|tôi|mình|anh|em|cái))*)\\s+(?:kết\\s+bạn|kích\\s+bản|kịch\\s+bảng|kết\\s+bảng|kích\\s+bảng|kịch\\s+bạn|kịp\\s+bản)${E}`,
+        `${B}(bật|mở|chạy|kích\\s+hoạt|thực\\s+thi|áp\\s+dụng|chuyển\\s+sang|đổi\\s+sang|tắt|dừng|hủy|ngưng|thoát|đóng)((?:\\s+(?:dùm|giùm|hộ|giúp|cho|tôi|mình|anh|em|chị|cái))*)\\s+(?:kết\\s+bạn|kết\\s+bài|kịch\\s+bài|kích\\s+bài|kết\\s+bản|kích\\s+bản|kịch\\s+bảng|kết\\s+bảng|kích\\s+bảng|kịch\\s+bạn|kịch\\s+bãn|kịp\\s+bản)${E}`,
         'giu',
       ),
       '$1$2 kịch bản',
     ],
-    [new RegExp(`${B}(?:kịch\\s+bảng|kích\\s+bản|kết\\s+bảng|kích\\s+bảng|kịp\\s+bản)${E}`, 'giu'), 'kịch bản'],
+    [
+      new RegExp(
+        `${B}(có\\s+mấy|có\\s+những|có\\s+bao\\s+nhiêu|danh\\s+sách|liệt\\s+kê|xem\\s+các|các)\\s+(?:kết\\s+bạn|kết\\s+bài|kịch\\s+bài|kích\\s+bài|kết\\s+bản|kích\\s+bản|kịch\\s+bảng|kết\\s+bảng|kích\\s+bảng|kịch\\s+bạn|kịch\\s+bãn|kịp\\s+bản)${E}`,
+        'giu',
+      ),
+      '$1 kịch bản',
+    ],
+    [new RegExp(`${B}(?:kịch\\s+bảng|kích\\s+bản|kết\\s+bảng|kích\\s+bảng|kịp\\s+bản|kịch\\s+bài|kích\\s+bài|kết\\s+bản|kịch\\s+bãn)${E}`, 'giu'), 'kịch bản'],
     [
       new RegExp(
         `${B}(?:tắc|bắt|đắt|bắc)\\s+(đèn|quạt|điều\\s+hòa|máy\\s+lạnh|tivi|ti\\s+vi|tv|rèm|cổng|máy\\s+bơm|kịch\\s+bản|tất\\s+cả|toàn\\s+bộ|cả\\s+nhà)${E}`,
@@ -116,6 +123,9 @@ function formatVoiceNetworkError(err: any): string {
   }
   if (raw.startsWith('Voice service error: 502') || raw.startsWith('Voice service error: 503') || raw.startsWith('Voice service error: 504')) {
     return 'Trợ lý giọng nói đang tạm thời ngoại tuyến hoặc khởi động lại. Vui lòng thử lại sau giây lát.';
+  }
+  if (raw.startsWith('Voice service error: 500')) {
+    return 'Trợ lý giọng nói gặp lỗi xử lý nội bộ. Vui lòng thử lại sau giây lát.';
   }
   return raw;
 }
@@ -194,12 +204,12 @@ const VolumeMuteIcon: React.FC<{ className?: string }> = ({ className = 'h-4 w-4
   </svg>
 );
 
-const QUICK_COMMANDS = [
-  'Bật đèn phòng ngủ',
-  'Bật đèn chiếu tivi',
+const DEFAULT_QUICK_COMMANDS = [
+  'Bật đèn phòng khách',
   'Bật kịch bản chào buổi sáng',
-  'Mở cổng',
-  'Đặt nhiệt độ 26 độ',
+  'Đặt điều hòa 26 độ',
+  'Nhà đang bật những thiết bị nào',
+  'Ở nhà mình có những kịch bản nào',
   'Tắt tất cả đèn',
 ];
 
@@ -215,6 +225,7 @@ export const VoiceAssistantButton: React.FC = () => {
   const [transcript, setTranscript] = useState('');
   const [result, setResult] = useState<VoiceResult | null>(null);
   const [serviceOnline, setServiceOnline] = useState<boolean | null>(null);
+  const [quickCommands, setQuickCommands] = useState<string[]>(DEFAULT_QUICK_COMMANDS);
   const [history, setHistory] = useState<VoiceResult[]>([]);
   const [ttsEnabled, setTtsEnabled] = useState<boolean>(() => {
     try {
@@ -230,6 +241,7 @@ export const VoiceAssistantButton: React.FC = () => {
   const autoCloseTimerRef = useRef<any>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
   const watchdogTimerRef = useRef<any>(null);
+  const activeRequestIdRef = useRef<number>(0);
 
   /* ── Kích hoạt / Unlock Audio Player thực sự ngay trong user gesture (chống Chrome NotAllowedError) ── */
   const unlockAudioPlayer = useCallback(() => {
@@ -422,12 +434,22 @@ export const VoiceAssistantButton: React.FC = () => {
     [ttsEnabled, stopAllAudio, fallbackLocalSpeech],
   );
 
-  /* ── Kiểm tra voice service khi mở modal ── */
+  /* ── Kiểm tra voice service & nạp lệnh mẫu động theo nhà hiện tại khi mở modal ── */
   useEffect(() => {
-    if (isOpen) {
-      checkVoiceServiceHealth().then(setServiceOnline);
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+    let active = true;
+    checkVoiceServiceHealth().then((ok) => {
+      if (active) setServiceOnline(ok);
+    });
+    getVoiceSuggestions(currentHomeId || '').then((items) => {
+      if (active && items.length > 0) {
+        setQuickCommands(items);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, currentHomeId]);
 
   /* ── Đóng modal khi nhấn Escape ── */
   useEffect(() => {
@@ -459,6 +481,7 @@ export const VoiceAssistantButton: React.FC = () => {
 
   /* ── Dọn dẹp khi đóng ── */
   const handleClose = useCallback(() => {
+    activeRequestIdRef.current += 1;
     if (recognitionRef.current) {
       try {
         recognitionRef.current.abort();
@@ -482,6 +505,8 @@ export const VoiceAssistantButton: React.FC = () => {
       const cleanText = polishVoiceTranscript(text);
       if (!cleanText) return;
 
+      const reqId = ++activeRequestIdRef.current;
+
       if (autoCloseTimerRef.current) {
         clearTimeout(autoCloseTimerRef.current);
       }
@@ -495,6 +520,9 @@ export const VoiceAssistantButton: React.FC = () => {
           homeId: currentHomeId || '',
           userId: user?.id,
         });
+
+        // Bỏ qua phản hồi đến muộn nếu người dùng đã gửi lệnh mới hoặc đóng modal
+        if (activeRequestIdRef.current !== reqId) return;
 
         const directUrl = resp.audioUrl ? `${VOICE_SERVICE_URL}${resp.audioUrl}` : null;
         const audioPayload = resp.audioData || directUrl;
@@ -520,29 +548,42 @@ export const VoiceAssistantButton: React.FC = () => {
           speakResponse(resp.message, audioPayload, resp.errorCode);
         }
 
-        // Tự động chuyển về idle sau 5s (đủ nghe trọn vẹn câu phản hồi)
+        // Tự động chuyển về idle sau 5s nếu không có phiên nghe/lệnh mới
         autoCloseTimerRef.current = setTimeout(() => {
-          setVoiceState('idle');
+          if (activeRequestIdRef.current === reqId) {
+            setVoiceState((prev) => (prev === 'success' || prev === 'error' ? 'idle' : prev));
+          }
         }, 5000);
       } catch (err: any) {
+        if (activeRequestIdRef.current !== reqId) return;
+
+        const rawErr = String(err?.message || '');
+        const isHttp500 = rawErr.startsWith('Voice service error: 500');
+        const isHttp4xx = rawErr.startsWith('Voice service error: 4');
+        const isServerReachable = isHttp500 || isHttp4xx;
+
         const friendlyMsg = formatVoiceNetworkError(err);
-        const offlineAudio = getLocalFallbackAudioUrl('CONNECTION_ERROR', friendlyMsg);
+        const errCode = isServerReachable ? 'INTERNAL_ERROR' : 'CONNECTION_ERROR';
+        const fallbackAudio = isServerReachable
+          ? getLocalFallbackAudioUrl('INTENT_NOT_FOUND', friendlyMsg)
+          : getLocalFallbackAudioUrl('CONNECTION_ERROR', friendlyMsg);
         const voiceResult: VoiceResult = {
           success: false,
           message: friendlyMsg,
           transcript: cleanText,
           durationMs: 0,
-          errorCode: 'CONNECTION_ERROR',
+          errorCode: errCode,
           status: 'ERROR',
-          audioPayload: offlineAudio,
+          audioPayload: fallbackAudio,
         };
-        setServiceOnline(false);
+        if (!isServerReachable) {
+          setServiceOnline(false);
+        }
         setResult(voiceResult);
         setVoiceState('error');
         setHistory((prev) => [voiceResult, ...prev.filter((h) => h.transcript !== cleanText)].slice(0, 8));
 
-        // Luôn phát thông báo giọng nói tiếng Việt ngay từ static asset /audio/voice-offline.mp3 (0ms!)
-        speakResponse(voiceResult.message, offlineAudio, 'CONNECTION_ERROR');
+        speakResponse(voiceResult.message, fallbackAudio, errCode);
       }
     },
     [currentHomeId, user?.id, speakResponse],
@@ -658,8 +699,7 @@ export const VoiceAssistantButton: React.FC = () => {
     setVoiceState('idle');
     setTranscript('');
     setResult(null);
-    checkVoiceServiceHealth().then(setServiceOnline);
-    // Bắt đầu nhận diện ngay khi người dùng nhấn nút mic trên navbar
+    // Bắt đầu nhận diện ngay khi người dùng nhấn nút mic trên navbar (health check chạy trong useEffect[isOpen])
     setTimeout(() => {
       startListening();
     }, 200);
@@ -946,7 +986,7 @@ export const VoiceAssistantButton: React.FC = () => {
                 <div>
                   <p className="text-xs font-semibold text-muted mb-2">Lệnh mẫu (click để chạy thử):</p>
                   <div className="flex flex-wrap gap-2">
-                    {QUICK_COMMANDS.map((cmd) => (
+                    {quickCommands.map((cmd) => (
                       <button
                         key={cmd}
                         type="button"
