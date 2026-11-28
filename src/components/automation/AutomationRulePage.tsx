@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { getHomeDeviceGroups } from '../../services/deviceGroupApi';
 import type { DeviceGroupResponse } from '../../types/deviceGroup';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { currentHomeChanged, currentHomeCleared } from '../../store/homeSlice';
 import {
@@ -12,6 +12,8 @@ import {
 } from '../../services/automationApi';
 import { getDevices, getScenes } from '../../services/sceneApi';
 import { getSchedules } from '../../services/scheduleApi';
+import { getRecommendations } from '../../services/recommendationApi';
+import type { Recommendation } from '../../types/recommendation';
 import type {
   AutomationRule,
   AutomationRuleInput,
@@ -94,6 +96,31 @@ export function AutomationRulePage() {
 
   // Modals & Panels
   const [editorRule, setEditorRule] = useState<AutomationRule | null | undefined>(undefined); // undefined = closed
+  const [editorRecommendation, setEditorRecommendation] = useState<Recommendation | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const recommendationId = searchParams.get('recommendation');
+
+  // "Chi tiết" on the home banner links here: open a new rule pre-filled from that pending recommendation.
+  useEffect(() => {
+    if (!homeId || !recommendationId) return;
+    let active = true;
+    getRecommendations(homeId)
+      .then((list) => {
+        if (!active) return;
+        const found = (list || []).find((r) => r.id === recommendationId && r.status === 'PENDING');
+        if (!found) {
+          notify.info('Gợi ý này đã được xử lý hoặc không còn nữa.');
+          return;
+        }
+        setEditorRecommendation(found);
+        setEditorRule(null);
+      })
+      .catch(() => notify.error('Không thể tải gợi ý'))
+      .finally(() => active && setSearchParams({}, { replace: true }));
+    return () => {
+      active = false;
+    };
+  }, [homeId, recommendationId, setSearchParams]);
   const [scrollToTrigger, setScrollToTrigger] = useState(false);
   const [ruleToDelete, setRuleToDelete] = useState<AutomationRule | null>(null);
   const [historyModalRule, setHistoryModalRule] = useState<AutomationRule | null>(null);
@@ -476,6 +503,7 @@ export function AutomationRulePage() {
         isOpen={editorRule !== undefined}
         onClose={() => {
           setEditorRule(undefined);
+          setEditorRecommendation(null);
           setScrollToTrigger(false);
         }}
         onSaved={loadData}
@@ -484,6 +512,7 @@ export function AutomationRulePage() {
         homeId={homeId}
         onDuplicate={handleDuplicateRule}
         initialScrollToTrigger={scrollToTrigger}
+        recommendation={editorRecommendation}
       />
 
       {/* ── Delete Confirmation Dialog ── */}
