@@ -135,6 +135,11 @@ export function RecommendationsPage() {
     (item) => item.status === 'PENDING' && (item.eligible === undefined || item.eligible === true)
   );
   const historyItems = items.filter((item) => item.status !== 'PENDING');
+  // Share of answered suggestions the user accepted: how useful they are in real use, beside F1 on test days.
+  const acceptance = (answered: Recommendation[]) => {
+    const accepted = answered.filter((item) => item.status === 'ACCEPTED' || item.status === 'APPROVED').length;
+    return answered.length ? `${Math.round((accepted / answered.length) * 100)}% (${accepted}/${answered.length})` : '—';
+  };
 
   const threshold = Math.round((modelStatus?.confidenceThreshold ?? 0.8) * 100);
   const isReady = modelStatus?.status === 'READY';
@@ -252,6 +257,18 @@ export function RecommendationsPage() {
                 </div>
               </dl>
             )}
+            <dl className="st-metrics">
+              <div>
+                <dt>Tỉ lệ chấp nhận</dt>
+                <dd>
+                  {acceptance(historyItems)}
+                  <small>
+                    ML {acceptance(historyItems.filter((item) => item.engineType === 'ML'))} · tần suất{' '}
+                    {acceptance(historyItems.filter((item) => item.engineType !== 'ML'))}
+                  </small>
+                </dd>
+              </div>
+            </dl>
             <button
               type="button"
               className="st-btn st-btn-sm"
