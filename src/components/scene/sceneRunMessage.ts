@@ -1,5 +1,11 @@
 import type { SceneExecutionResponse, SceneResponse } from '../../types/scene';
 
+export function runSucceeded(run: Pick<SceneExecutionResponse, 'status' | 'resultDetail'>): boolean {
+  if (run.status === 'SUCCESS') return true;
+  if (run.status === 'PENDING' || !run.resultDetail?.length) return false;
+  return run.resultDetail.every((r) => r.success);
+}
+
 /** What to tell the user after running a scene: which devices failed and why, not just "some errors". */
 export function sceneRunMessage(
   scene: Pick<SceneResponse, 'name' | 'actions'>,

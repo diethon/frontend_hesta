@@ -2663,8 +2663,38 @@ fieldset.gd-field {
   }
 }
 
-/* Step/condition card ⋯ menu: drop down under the button instead of popping above the card. */
-/* Editor headers sit at the top of an overflow: hidden panel, so their "⋯" menu must open down too. */
+.studio .timeline-step.is-dragging .action-step-card {
+  opacity: 0.4;
+}
+.studio .drag-handle {
+  /* Lets a finger drag the handle instead of scrolling the panel. */
+  touch-action: none;
+  user-select: none;
+}
+.studio .drag-handle:active {
+  cursor: grabbing;
+}
+.studio .timeline-step.drop-before::after,
+.studio .timeline-step.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 40px;
+  right: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.studio .timeline-step.drop-before::after {
+  top: -7px;
+}
+/* Each card carries a 12px bottom margin, so both lines sit in the middle of that gap. */
+.studio .timeline-step.drop-after::after {
+  bottom: 5px;
+}
+
+/* Step/condition card ⋯ menu: drop down under the button instead of popping above the card.
+   Editor headers sit at the top of an overflow: hidden panel, so their "⋯" menu must open down too. */
 .studio .action-step-card .scene-menu,
 .studio .scene-editor-header .scene-menu,
 .studio .scene-panel > header .scene-menu {

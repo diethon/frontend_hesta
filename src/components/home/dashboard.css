@@ -1012,6 +1012,15 @@ main {
   border-color: rgba(59, 130, 246, 0.4) !important;
 }
 
+.scene-button:disabled {
+  cursor: not-allowed;
+  transform: none;
+}
+
+.scene-button:disabled:not(.applied) {
+  opacity: 0.55;
+}
+
 .scene-button.applied span {
   background: var(--accent-soft);
   color: var(--accent);

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { sceneRunMessage } from './sceneRunMessage';
+import { runSucceeded, sceneRunMessage } from './sceneRunMessage';
 import { useNavigate, useParams } from 'react-router';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { currentHomeChanged, currentHomeCleared } from '../../store/homeSlice';
@@ -37,11 +37,6 @@ import { iconHue } from '../automation/iconHue';
 const SCENE_REFRESH_EVENTS = ['SCENE_CHANGED'] as const;
 
 /** A run counts as successful only once it finished; an empty or PENDING result is not a success. */
-function runSucceeded(run: SceneExecutionResponse): boolean {
-  if (run.status === 'SUCCESS') return true;
-  if (run.status === 'PENDING' || !run.resultDetail?.length) return false;
-  return run.resultDetail.every((r) => r.success);
-}
 
 // Same presets as the mobile app (scene_timer.dart).
 const RUN_LATER_PRESETS = [
