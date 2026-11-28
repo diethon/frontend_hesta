@@ -27,6 +27,8 @@ import { getHomeDeviceGroups } from '../../services/deviceGroupApi';
 import type { DeviceGroupResponse } from '../../types/deviceGroup';
 import { DELAY_ACTION, MAX_HOLD_SECONDS } from '../../types/automation';
 import { createAutomationRule, updateAutomationRule, deleteAutomationRule } from '../../services/automationApi';
+import { approveWithRule } from '../../services/recommendationApi';
+import type { Recommendation } from '../../types/recommendation';
 import { notify } from '../ui/notify';
 import { RuleHistoryPanel } from './RuleHistoryPanel';
 import { eventLabel } from './ruleLabels';
@@ -50,6 +52,8 @@ export interface RuleEditorPanelProps {
   homeId: string;
   onDuplicate?: (rule: AutomationRule) => void;
   initialScrollToTrigger?: boolean;
+  /** Create mode only: start from this recommendation; saving accepts it with the edited rule. */
+  recommendation?: Recommendation | null;
 }
 
 export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
@@ -62,6 +66,7 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
   homeId,
   onDuplicate,
   initialScrollToTrigger = false,
+  recommendation = null,
 }) => {
   const isEdit = Boolean(rule && rule.id);
 
@@ -167,8 +172,30 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
       setHasLegacyMixedOp(false);
       setGlobalLogicalOp('AND');
       setIsDirty(false);
+      if (recommendation) {
+        const { action, parameters } = recommendation.proposedAction;
+        const time = recommendation.triggerCondition.time.slice(0, 5);
+        const verb = action === 'TURN_ON' ? 'Bật' : action === 'TURN_OFF' ? 'Tắt' : action;
+        // Learned settings only apply when turning on; "power" is implied by the action (same as the backend).
+        const kept = action === 'TURN_ON'
+          ? Object.fromEntries(Object.entries(parameters || {}).filter(([key]) => key.toLowerCase() !== 'power'))
+          : {};
+        setShowTemplateGrid(false);
+        setName(`${verb} ${recommendation.deviceName ?? 'thiết bị'} ${time}`);
+        setDescription(recommendation.explanation);
+        setDescExpanded(true);
+        setTriggerType('SCHEDULE');
+        setActions([{ deviceId: recommendation.proposedAction.deviceId, action, parameters: kept, order: 0 }]);
+        setExpandedActIndex(0);
+        setDraftSchedules([{
+          id: `temp_${Date.now()}`,
+          scheduledTime: time,
+          repeatDays: recommendation.triggerCondition.repeatDays || [],
+          active: true,
+        }]);
+      }
     }
-  }, [rule, isOpen]);
+  }, [rule, isOpen, recommendation]);
 
   // Click outside for header ⋯ menu
   useEffect(() => {
@@ -413,7 +440,9 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
     };
 
     try {
-      if (!currentRuleId) {
+      if (!currentRuleId && recommendation) {
+        await approveWithRule(homeId, recommendation.id, payload);
+      } else if (!currentRuleId) {
         const created = await createAutomationRule(homeId, payload);
         setCurrentRuleId(created.id);
       } else {
