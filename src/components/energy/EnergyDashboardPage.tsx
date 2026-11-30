@@ -56,9 +56,10 @@ export const EnergyDashboardPage: React.FC = () => {
   const [data, setData] = useState<EnergyAnalyticsResponse | null>(
     () => (homeId ? peekCache<EnergyAnalyticsResponse>(energyAnalyticsKey(homeId, '30D')) ?? null : null)
   );
-  const [monthlyTotalKwh, setMonthlyTotalKwh] = useState<number | undefined>(
-    () => (homeId ? peekCache<EnergyAnalyticsResponse>(energyAnalyticsKey(homeId, '30D'))?.summary?.totalKwh : undefined)
-  );
+  const [monthlyEnergy, setMonthlyEnergy] = useState<{ homeId: string; kwh: number }>();
+  const monthlyTotalKwh = monthlyEnergy?.homeId === homeId
+    ? monthlyEnergy?.kwh
+    : homeId ? peekCache<EnergyAnalyticsResponse>(energyAnalyticsKey(homeId, '30D'))?.summary?.totalKwh : undefined;
   const [loading, setLoading] = useState(
     () => !(homeId && peekCache(energyAnalyticsKey(homeId, '30D')))
   );
@@ -76,9 +77,6 @@ export const EnergyDashboardPage: React.FC = () => {
     const cached = peekCache<EnergyAnalyticsResponse>(energyAnalyticsKey(homeId, period));
     if (cached) {
       setData(cached);
-      if (period === '30D') {
-        setMonthlyTotalKwh(cached.summary?.totalKwh);
-      }
       setLoading(false);
     }
 
@@ -87,25 +85,17 @@ export const EnergyDashboardPage: React.FC = () => {
         if (!active) return;
         setData(res);
         if (period === '30D') {
-          setMonthlyTotalKwh(res.summary?.totalKwh);
+          if (res.summary) setMonthlyEnergy({ homeId, kwh: res.summary.totalKwh });
+        } else {
+          // The EVN ladder uses month-to-date kWh even when displaying a shorter period.
+          void getHomeEnergyAnalytics(homeId, '30D')
+            .then((monthly) => {
+              if (active && monthly.summary) setMonthlyEnergy({ homeId, kwh: monthly.summary.totalKwh });
+            })
+            .catch(() => null);
         }
         setError('');
         setLoading(false);
-
-        // Silently prefetch remaining periods so future tab switches are instant (0ms)
-        const otherPeriods = (['24H', '7D', '30D'] as const).filter((p) => p !== period);
-        setTimeout(() => {
-          if (!active) return;
-          otherPeriods.forEach((p) => {
-            getHomeEnergyAnalytics(homeId, p)
-              .then((otherRes) => {
-                if (active && p === '30D') {
-                  setMonthlyTotalKwh(otherRes.summary?.totalKwh);
-                }
-              })
-              .catch(() => null);
-          });
-        }, 150);
       })
       .catch((err: unknown) => {
         if (!active) return;
@@ -139,8 +129,8 @@ export const EnergyDashboardPage: React.FC = () => {
     try {
       const res = await getHomeEnergyAnalytics(homeId, period, true);
       setData(res);
-      if (period === '30D') {
-        setMonthlyTotalKwh(res.summary?.totalKwh);
+      if (period === '30D' && res.summary) {
+        setMonthlyEnergy({ homeId, kwh: res.summary.totalKwh });
       }
       setError('');
     } catch (err: unknown) {
