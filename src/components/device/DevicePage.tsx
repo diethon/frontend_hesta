@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import React, { useCallback, useEffect, useState, useRef, useMemo } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useState, useRef, useMemo } from 'react';
 import { useNavigate, useParams, Navigate } from 'react-router';
 import {
   ArrowUpDown,
@@ -257,7 +257,7 @@ function DevicesDeviceCard({
   device: UIMappedDevice;
   grouped: boolean;
   kwhToday?: number;
-  onToggle: () => void;
+  onToggle: (deviceId: string) => void;
   onOpen: () => void;
   onGateCommand: (cmd: 'Mở' | 'Dừng' | 'Đóng') => void;
 }) {
@@ -386,7 +386,7 @@ function DevicesDeviceCard({
               className={`toggle ${device.on ? 'active' : ''}`}
               onClick={(event) => {
                 event.stopPropagation();
-                onToggle();
+                onToggle(device.id);
               }}
               aria-pressed={device.on}
               aria-label={`${device.on ? 'Tắt' : 'Bật'} ${device.name}`}
@@ -698,11 +698,13 @@ export const DevicePage: React.FC = () => {
   >({});
 
   // Energy analytics state
-  const [energyData, setEnergyData] = useState<{
-    totalKwh: number;
-    estimatedCostVnd: number;
-    breakdown: Record<string, DeviceEnergyBreakdown>;
-  } | null>(() => getInitialDeviceEnergyData(homeId));
+  const [energySnapshot, setEnergySnapshot] = useState(() => ({ homeId, data: getInitialDeviceEnergyData(homeId) }));
+  const energyData = energySnapshot.homeId === homeId ? energySnapshot.data : null;
+  const activeVisit = useRef<{ homeId: string | undefined } | null>(null);
+  useLayoutEffect(() => {
+    activeVisit.current = { homeId };
+    return () => { activeVisit.current = null; };
+  }, [homeId]);
 
   const [loading, setLoading] = useState<boolean>(() => {
     if (homeId) {
@@ -892,10 +894,11 @@ export const DevicePage: React.FC = () => {
   }, [homeId]);
 
   const fetchEnergy = useCallback(async () => {
-    if (!homeId) return;
+    const visit = activeVisit.current;
+    if (!homeId || visit?.homeId !== homeId) return;
     try {
       const res = await getHomeEnergyAnalytics(homeId, '24H');
-      if (res && res.summary) {
+      if (activeVisit.current === visit && res && res.summary) {
         const bMap: Record<string, DeviceEnergyBreakdown> = {};
         if (Array.isArray(res.breakdown)) {
           res.breakdown.forEach((item) => {
@@ -904,10 +907,13 @@ export const DevicePage: React.FC = () => {
             }
           });
         }
-        setEnergyData({
-          totalKwh: res.summary.totalKwh ?? 0,
-          estimatedCostVnd: res.summary.estimatedCostVnd ?? 0,
-          breakdown: bMap,
+        setEnergySnapshot({
+          homeId,
+          data: {
+            totalKwh: res.summary.totalKwh ?? 0,
+            estimatedCostVnd: res.summary.estimatedCostVnd ?? 0,
+            breakdown: bMap,
+          },
         });
       }
     } catch {
@@ -915,21 +921,34 @@ export const DevicePage: React.FC = () => {
     }
   }, [homeId]);
 
+  const [pendingEnergyRefresh, setPendingEnergyRefresh] = useState<typeof activeVisit.current>(null);
+  useEffect(() => {
+    if (!pendingEnergyRefresh || pendingEnergyRefresh !== activeVisit.current) return;
+    const timer = window.setTimeout(() => {
+      if (activeVisit.current !== pendingEnergyRefresh) return;
+      setPendingEnergyRefresh(null);
+      void fetchEnergy();
+    }, 30_000);
+    return () => window.clearTimeout(timer);
+  }, [pendingEnergyRefresh, fetchEnergy]);
+
   const fetchDevices = useCallback(
-    async (silent = false) => {
-      if (!homeId) return;
+    async (silent = false, { refreshEnergy = true } = {}) => {
+      const visit = activeVisit.current;
+      if (!homeId || visit?.homeId !== homeId) return;
       try {
         if (!silent) setLoading(true);
         setError('');
         const data = await getDevicesByHome(homeId);
+        if (activeVisit.current !== visit) return;
         setDevices(data || []);
         setLocalPower({});
         setLocalBrightness({});
-        void fetchEnergy();
+        if (refreshEnergy) void fetchEnergy();
       } catch (err: unknown) {
-        setError(getErrorMessage(err, 'Lỗi tải danh sách thiết bị'));
+        if (activeVisit.current === visit) setError(getErrorMessage(err, 'Lỗi tải danh sách thiết bị'));
       } finally {
-        if (!silent) setLoading(false);
+        if (!silent && activeVisit.current === visit) setLoading(false);
       }
     },
     [homeId, fetchEnergy]
@@ -955,9 +974,7 @@ export const DevicePage: React.FC = () => {
         setLoading(false);
       }
       const initialEnergy = getInitialDeviceEnergyData(homeId);
-      if (initialEnergy) {
-        setEnergyData(initialEnergy);
-      }
+      setEnergySnapshot({ homeId, data: initialEnergy });
       try {
         const [roomsData, devicesData] = await Promise.all([
           getRooms(homeId).catch((err) => {
@@ -986,7 +1003,8 @@ export const DevicePage: React.FC = () => {
   }, [homeId, fetchEnergy]);
 
   // Toggle power handler
-  const handleTogglePower = async (deviceId: string) => {
+  const handleTogglePower = useCallback(async (deviceId: string) => {
+    const visit = activeVisit.current;
     const dev = devices.find((d) => d.id === deviceId);
     if (!dev || dev.status !== 'ONLINE') return;
 
@@ -1009,22 +1027,26 @@ export const DevicePage: React.FC = () => {
 
     try {
       const result = await sendManualPowerCommand(deviceId, action);
+      if (activeVisit.current !== visit) return;
       if (!result.command.success) {
         setLocalPower((prev) => ({ ...prev, [deviceId]: currentOn }));
         notify.error(result.command.message || 'Thiết bị không nhận lệnh');
       } else {
-        void fetchDevices(true);
+        void fetchDevices(true, { refreshEnergy: false });
+        setPendingEnergyRefresh(visit);
       }
     } catch (e) {
+      if (activeVisit.current !== visit) return;
       if (!isDuplicateCommandError(e)) {
         setLocalPower((prev) => ({ ...prev, [deviceId]: currentOn }));
         notify.error(getErrorMessage(e, 'Không thể gửi lệnh'));
       }
     }
-  };
+  }, [devices, localPower, fetchDevices]);
 
   // Turn off all lights
   const handleTurnOffAllLights = async () => {
+    const visit = activeVisit.current;
     const onLights = devices.filter((d) => {
       if (d.status !== 'ONLINE') return false;
       if (d.accessLevel === 'VIEW' || d.accessLevel === 'NONE') return false;
@@ -1059,6 +1081,7 @@ export const DevicePage: React.FC = () => {
     const results = await Promise.allSettled(
       onLights.map((l) => sendManualPowerCommand(l.id, 'TURN_OFF'))
     );
+    if (activeVisit.current !== visit) return;
 
     let succeeded = 0;
     let failed = 0;
@@ -1096,7 +1119,8 @@ export const DevicePage: React.FC = () => {
       notify.error('Không thể tắt đèn');
     }
 
-    void fetchDevices(true);
+    void fetchDevices(true, { refreshEnergy: false });
+    if (succeeded > 0) setPendingEnergyRefresh(visit);
   };
 
   // Gate command
@@ -1587,7 +1611,7 @@ export const DevicePage: React.FC = () => {
                         energyData?.breakdown[device.id]?.kwh ??
                         energyData?.breakdown[device.id]?.energyKwh
                       }
-                      onToggle={() => handleTogglePower(device.id)}
+                      onToggle={handleTogglePower}
                       onOpen={() => setSelectedDevice(device)}
                       onGateCommand={(cmd) => handleGateCommand(device.id, cmd)}
                     />
