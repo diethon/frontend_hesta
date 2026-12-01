@@ -38,13 +38,16 @@ import { notify } from '../ui/notify';
 import { getErrorMessage } from '../../utils/errors';
 import { ContractDocumentView } from './ContractDocumentView';
 import { SignaturePad } from './SignaturePad';
-import { SurveyProfileCard } from './SurveyProfileCard';
 import {
   CONTRACT_EVENT_LABELS,
   CONTRACT_STATUS_META,
   CONTRACT_STEPS,
   formatDateTime,
   formatVnd,
+  HOME_TYPE_LABELS,
+  OFFLINE_SIGNATURE_MARKER,
+  PACKAGE_LABELS,
+  TIMELINE_LABELS,
 } from './contractFormat';
 
 interface UserContractsPageProps {
@@ -75,6 +78,7 @@ export const UserContractsPage: React.FC<UserContractsPageProps> = ({ user }) =>
   const [revisionMessage, setRevisionMessage] = useState('');
 
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showDepositForm, setShowDepositForm] = useState(false);
   const [newForm, setNewForm] = useState({
     customerName: user.fullName || '',
     customerPhone: user.phoneNumber || '',
@@ -399,7 +403,7 @@ export const UserContractsPage: React.FC<UserContractsPageProps> = ({ user }) =>
                 </div>
               ) : (
                 <>
-                  {/* 6-step Progress Stepper */}
+                  {/* 4-step Progress Stepper */}
                   <div className="print:hidden rounded-3xl border border-line bg-surface/95 p-5 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
@@ -412,7 +416,7 @@ export const UserContractsPage: React.FC<UserContractsPageProps> = ({ user }) =>
                     </div>
 
                     {detail.status !== 'CANCELLED' && (
-                      <ol className="grid grid-cols-2 sm:grid-cols-7 gap-1.5">
+                      <ol className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                         {CONTRACT_STEPS.map((label, idx) => {
                           const done = idx < currentStep || detail.status === 'HANDED_OVER';
                           const active = idx === currentStep && detail.status !== 'HANDED_OVER';
@@ -442,11 +446,11 @@ export const UserContractsPage: React.FC<UserContractsPageProps> = ({ user }) =>
                         <div>
                           <p className="font-bold text-text">
                             {detail.status === 'SURVEYING'
-                              ? 'Đội ngũ HESTA đang khảo sát kỹ thuật công trình của bạn'
-                              : 'HESTA đã tiếp nhận hồ sơ yêu cầu tư vấn của bạn'}
+                              ? 'HESTA đang tư vấn / khảo sát công trình của bạn'
+                              : 'HESTA đã nhận yêu cầu, nhân viên sẽ sớm gọi điện cho bạn'}
                           </p>
                           <p className="text-muted mt-0.5">
-                            Hợp đồng chính thức kèm danh mục mã thiết bị và đơn giá sẽ chỉ được phát hành sau khi kỹ thuật viên hoàn tất khảo sát vị trí lắp đặt, kiểm tra hạ tầng điện/Wi-Fi và thống nhất phương án cùng bạn.
+                            Bạn không cần làm gì thêm. Sau khi chốt thiết bị và số lượng qua điện thoại hoặc khảo sát tận nơi, HESTA sẽ gửi hợp đồng lên đây để bạn xem và ký (online, hoặc ký giấy trực tiếp với nhân viên).
                           </p>
                         </div>
                       </div>
@@ -457,22 +461,6 @@ export const UserContractsPage: React.FC<UserContractsPageProps> = ({ user }) =>
                         .filter((ev) => ev.eventType === 'QUOTE_SENT')
                         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
                       const latestQuote = quoteEvents[0];
-                      const prevQuote = quoteEvents[1];
-                      const latestRev = [...detail.events]
-                        .filter((ev) => ev.eventType === 'REVISION_REQUESTED')
-                        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
-
-                      const prevTotalRaw = prevQuote?.metadata?.totalAmount;
-                      const prevTotal =
-                        typeof prevTotalRaw === 'number'
-                          ? prevTotalRaw
-                          : typeof prevTotalRaw === 'string' && prevTotalRaw.trim() !== ''
-                          ? Number(prevTotalRaw)
-                          : null;
-                      const priceDiff =
-                        prevTotal !== null && Number.isFinite(prevTotal)
-                          ? detail.totalAmount - prevTotal
-                          : null;
                       const isRevised = detail.contractVersion > 1;
 
                       return (
@@ -506,7 +494,7 @@ export const UserContractsPage: React.FC<UserContractsPageProps> = ({ user }) =>
                               <p className="text-sm sm:text-base font-extrabold text-[#0f172a]">
                                 {isRevised
                                   ? `HESTA đã điều chỉnh phương án & gửi lại Hợp đồng v${detail.contractVersion}`
-                                  : `HESTA đã phát hành bản thảo Hợp đồng v${detail.contractVersion} sau khảo sát`}
+                                  : `HESTA đã gửi Hợp đồng v${detail.contractVersion}, mời bạn xem và ký`}
                               </p>
                             </div>
 
@@ -528,115 +516,33 @@ export const UserContractsPage: React.FC<UserContractsPageProps> = ({ user }) =>
                                 className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary-hover shadow-md cursor-pointer"
                               >
                                 <FileSignature className="w-4 h-4" />
-                                Đồng ý &amp; Ký hợp đồng điện tử
+                                Ký hợp đồng online
                               </button>
                             </div>
                           </div>
 
-                          {/* Visual Revision Request vs Admin Response comparison */}
-                          {(isRevised || detail.adminNote) && (
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
-                              {isRevised && latestRev?.message && (
-                                <div className="rounded-xl border border-[#f59e0b]/60 bg-[#fffbeb] p-3 space-y-1">
-                                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#92400e]">
-                                    Yêu cầu điều chỉnh trước đó của bạn
-                                  </p>
-                                  <p className="text-[#0f172a] font-medium whitespace-pre-line">
-                                    “{latestRev.message}”
-                                  </p>
-                                </div>
+                          <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs text-[#0f172a]">
+                            <p>
+                              Tổng giá trị: <strong className="font-mono text-sm">{formatVnd(detail.totalAmount)}</strong>
+                              {detail.discountAmount > 0 && (
+                                <span className="text-[#047857]"> (đã giảm {formatVnd(detail.discountAmount)})</span>
                               )}
-                              <div
-                                className={`rounded-xl border border-[#93c5fd] bg-white p-3 space-y-1 ${
-                                  !(isRevised && latestRev?.message) ? 'md:col-span-2' : ''
-                                }`}
-                              >
-                                <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#1d4ed8]">
-                                  Phản hồi &amp; Cập nhật từ HESTA (v{detail.contractVersion})
-                                </p>
-                                <p className="text-[#0f172a] font-semibold whitespace-pre-line">
-                                  {detail.adminNote ||
-                                    latestQuote?.message ||
-                                    'HESTA đã cập nhật lại bảng kê thiết bị và giá trị hợp đồng theo trao đổi.'}
-                                </p>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Financial Snapshot Tiles (highlighting discount & price change vs previous version) */}
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                            <div className="rounded-xl border border-[#cbd5e1] bg-white p-2.5">
-                              <p className="text-[11px] text-[#64748b]">
-                                Thiết bị ({detail.items.length} hạng mục)
+                            </p>
+                            {detail.depositAmount > 0 && (
+                              <p>
+                                Đặt cọc {detail.depositPercent}%: <strong className="font-mono">{formatVnd(detail.depositAmount)}</strong>
                               </p>
-                              <p className="font-mono font-bold text-[#0f172a] mt-0.5">
-                                {formatVnd(detail.subtotalAmount)}
-                              </p>
-                              <p className="text-[10px] text-[#64748b]">
-                                + Thi công {formatVnd(detail.installationFee)}
-                              </p>
-                            </div>
-
-                            <div
-                              className={`rounded-xl border p-2.5 ${
-                                detail.discountAmount > 0
-                                  ? 'border-[#10b981] bg-[#ecfdf5]'
-                                  : 'border-[#cbd5e1] bg-white'
-                              }`}
-                            >
-                              <p
-                                className={`text-[11px] font-semibold ${
-                                  detail.discountAmount > 0 ? 'text-[#047857]' : 'text-[#64748b]'
-                                }`}
-                              >
-                                Ưu đãi / Chiết khấu
-                              </p>
-                              <p
-                                className={`font-mono font-extrabold mt-0.5 ${
-                                  detail.discountAmount > 0 ? 'text-[#047857]' : 'text-[#64748b]'
-                                }`}
-                              >
-                                {detail.discountAmount > 0
-                                  ? `- ${formatVnd(detail.discountAmount)}`
-                                  : '0 đ'}
-                              </p>
-                            </div>
-
-                            <div className="rounded-xl border border-[#93c5fd] bg-white p-2.5">
-                              <p className="text-[11px] font-semibold text-[#1d4ed8]">
-                                Tổng giá trị v{detail.contractVersion}
-                              </p>
-                              <p className="font-mono font-extrabold text-sm text-[#0f172a] mt-0.5">
-                                {formatVnd(detail.totalAmount)}
-                              </p>
-                              {priceDiff !== null && priceDiff !== 0 && prevTotal !== null && (
-                                <p
-                                  className={`text-[10px] font-bold mt-0.5 ${
-                                    priceDiff < 0 ? 'text-[#059669]' : 'text-[#b45309]'
-                                  }`}
-                                >
-                                  <span className="line-through text-[#94a3b8] font-normal mr-1">
-                                    {formatVnd(prevTotal)}
-                                  </span>
-                                  {priceDiff < 0
-                                    ? `↓ Giảm ${formatVnd(Math.abs(priceDiff))}`
-                                    : `↑ Tăng ${formatVnd(priceDiff)}`}
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="rounded-xl border border-[#fcd34d] bg-[#fffbeb] p-2.5">
-                              <p className="text-[11px] font-semibold text-[#92400e]">
-                                Đặt cọc ({detail.depositPercent}%)
-                              </p>
-                              <p className="font-mono font-extrabold text-[#b45309] mt-0.5">
-                                {formatVnd(detail.depositAmount)}
-                              </p>
-                              <p className="text-[10px] text-[#92400e]">
-                                Còn lại: {formatVnd(detail.remainingAmount)}
-                              </p>
-                            </div>
+                            )}
+                            <p className="text-[#475569]">{detail.items.length} hạng mục thiết bị · chi tiết ở hợp đồng bên dưới</p>
                           </div>
+                          {detail.adminNote && (
+                            <p className="text-xs text-[#0f172a] whitespace-pre-line rounded-xl border border-[#93c5fd] bg-white p-3">
+                              <strong>Ghi chú từ HESTA:</strong> {detail.adminNote}
+                            </p>
+                          )}
+                          <p className="text-[11px] text-[#475569]">
+                            Muốn ký giấy trực tiếp? Chỉ cần báo nhân viên HESTA, bạn không phải thao tác gì thêm ở đây.
+                          </p>
                         </div>
                       );
                     })()}
@@ -694,9 +600,16 @@ export const UserContractsPage: React.FC<UserContractsPageProps> = ({ user }) =>
                             <CreditCard className="w-4 h-4 text-amber-600" />
                             {detail.status === 'DEPOSIT_SUBMITTED'
                               ? 'Đã gửi xác nhận đặt cọc · Đang chờ HESTA đối soát tài khoản'
-                              : `Bước tiếp theo · Chuyển khoản đặt cọc ${detail.depositPercent}% (${formatVnd(detail.depositAmount)})`}
+                              : `Bước tiếp theo · Đặt cọc ${detail.depositPercent}% (${formatVnd(detail.depositAmount)})`}
                           </h3>
                         </div>
+
+                        {detail.status === 'AWAITING_DEPOSIT' && (
+                          <p className="text-xs text-text/80">
+                            Bạn có thể <strong>nộp tiền mặt trực tiếp cho nhân viên HESTA</strong> (không cần thao tác gì trên hệ thống, HESTA sẽ tự xác nhận),
+                            hoặc chuyển khoản theo thông tin dưới đây.
+                          </p>
+                        )}
 
                         <div className="rounded-2xl border border-amber-300/60 bg-white/80 dark:bg-surface p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                           <div>
@@ -737,6 +650,18 @@ export const UserContractsPage: React.FC<UserContractsPageProps> = ({ user }) =>
                           </div>
                         </div>
 
+                        {!showDepositForm && detail.status === 'AWAITING_DEPOSIT' ? (
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => setShowDepositForm(true)}
+                              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 shadow-sm cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                              Tôi đã chuyển khoản đặt cọc
+                            </button>
+                          </div>
+                        ) : (
                         <form onSubmit={handleSubmitDeposit} className="space-y-3">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
@@ -803,10 +728,11 @@ export const UserContractsPage: React.FC<UserContractsPageProps> = ({ user }) =>
                               <CheckCircle2 className="w-4 h-4" />
                               {detail.status === 'DEPOSIT_SUBMITTED'
                                 ? 'Cập nhật thông tin chuyển cọc'
-                                : 'Tôi đã chuyển khoản đặt cọc'}
+                                : 'Gửi xác nhận đã chuyển khoản'}
                             </button>
                           </div>
                         </form>
+                        )}
                       </div>
                     )}
 
@@ -819,6 +745,9 @@ export const UserContractsPage: React.FC<UserContractsPageProps> = ({ user }) =>
                               ? 'Kỹ thuật viên HESTA đang lắp đặt và cấu hình ngôi nhà của bạn'
                               : 'HESTA đã xác nhận nhận đủ tiền đặt cọc!'}
                           </p>
+                          {detail.userSignatureData === OFFLINE_SIGNATURE_MARKER && (
+                            <p className="text-muted mt-0.5">Hợp đồng được ký giấy trực tiếp với nhân viên HESTA.</p>
+                          )}
                           <p className="text-muted mt-0.5">
                             Lịch thi công dự kiến: <strong>{formatDateTime(detail.scheduledInstallStart || detail.preferredInstallDate)}</strong>. Sau khi hoàn tất đấu nối, Admin sẽ bàn giao trực tiếp Nhà và toàn bộ Thiết bị vào tài khoản của bạn.
                           </p>
@@ -853,9 +782,23 @@ export const UserContractsPage: React.FC<UserContractsPageProps> = ({ user }) =>
                     )}
                   </div>
 
-                  {/* Show Structured Consultation & Survey Dossier BEFORE formal quote; show Official A4 Contract FROM QUOTED onward */}
+                  {/* Before the official quote: short request summary; from QUOTED onward: official A4 contract */}
                   {detail.status === 'SUBMITTED' || detail.status === 'SURVEYING' ? (
-                    <SurveyProfileCard contract={detail} mode="customer" />
+                    <div className="print:hidden rounded-3xl border border-line bg-surface/95 p-5 space-y-3 text-xs">
+                      <h3 className="text-sm font-bold text-text">Thông tin yêu cầu đã gửi</h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
+                        <p><span className="text-muted">Gói quan tâm: </span><strong>{PACKAGE_LABELS[detail.packageCode || ''] || detail.packageCode || 'Chưa chọn'}</strong></p>
+                        <p><span className="text-muted">Liên hệ: </span><strong>{detail.customerName} · {detail.customerPhone}</strong></p>
+                        <p><span className="text-muted">Công trình: </span><strong>{detail.homeName} ({HOME_TYPE_LABELS[detail.homeType] || detail.homeType})</strong></p>
+                        <p><span className="text-muted">Địa chỉ: </span><strong>{detail.installAddress}</strong></p>
+                        {detail.desiredTimeline && (
+                          <p><span className="text-muted">Thời gian mong muốn: </span><strong>{TIMELINE_LABELS[detail.desiredTimeline] || detail.desiredTimeline}</strong></p>
+                        )}
+                        {detail.customerNote && (
+                          <p className="sm:col-span-2"><span className="text-muted">Ghi chú: </span>{detail.customerNote}</p>
+                        )}
+                      </div>
+                    </div>
                   ) : (
                     <ContractDocumentView contract={detail} showPrintButton />
                   )}
