@@ -5,6 +5,14 @@
 
 export const VOICE_SERVICE_URL = import.meta.env.VITE_VOICE_SERVICE_URL?.trim() || 'http://localhost:8001';
 
+/**
+ * Chế độ nhận diện giọng nói trên Web:
+ * - 'edge' (mặc định): Ghi âm WAV 16kHz cục bộ trên trình duyệt → gửi về Voice Server chạy Sherpa-ONNX Zipformer VI (100% Edge AI, không dùng Google Speech API).
+ * - 'web_speech': Chế độ dự phòng dùng W3C Web Speech API (chỉ bật khi cấu hình VITE_VOICE_STT_MODE=web_speech trong .env).
+ */
+export const VOICE_STT_MODE: 'edge' | 'web_speech' =
+  import.meta.env.VITE_VOICE_STT_MODE?.trim().toLowerCase() === 'web_speech' ? 'web_speech' : 'edge';
+
 export interface VoiceCommandRequest {
   text: string;
   homeId: string;
@@ -61,6 +69,40 @@ export async function processVoiceCommand(
       ...(localStorage.getItem('accessToken') ? { Authorization: `Bearer ${localStorage.getItem('accessToken')}` } : {}),
     },
     body: JSON.stringify(request),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(`Voice service error: ${response.status} - ${errorBody}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * Gửi file ghi âm WAV 16kHz PCM trực tiếp tới voice-service để nhận diện bằng mô hình Edge AI cục bộ
+ * (Sherpa-ONNX Zipformer VI INT8) — không gọi Google Web Speech API.
+ */
+export async function processVoiceAudio(
+  wavBlob: Blob,
+  homeId: string,
+  userId?: string,
+  timeoutMs = 15000,
+): Promise<VoiceCommandResponse> {
+  const qs = new URLSearchParams();
+  if (homeId) qs.set('homeId', homeId);
+  if (userId) qs.set('userId', userId);
+  const query = qs.toString();
+  const url = `${VOICE_SERVICE_URL}/api/voice/process-audio${query ? `?${query}` : ''}`;
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'audio/wav',
+      ...(localStorage.getItem('accessToken') ? { Authorization: `Bearer ${localStorage.getItem('accessToken')}` } : {}),
+    },
+    body: wavBlob,
     signal: AbortSignal.timeout(timeoutMs),
   });
 
