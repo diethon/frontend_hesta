@@ -136,6 +136,15 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             {catalog.name}
           </h3>
 
+          <p data-testid="product-price" className="text-sm font-bold text-text">
+            {Number(catalog.unitPrice ?? 0) > 0 ? (
+              `${Number(catalog.unitPrice).toLocaleString('vi-VN')} đ`
+            ) : (
+              <span className="text-amber-600 font-semibold text-xs">Chưa có giá</span>
+            )}
+            <span className="ml-2 text-[11px] font-normal text-muted">BH {catalog.warrantyMonths ?? 12} tháng</span>
+          </p>
+
           <p className="text-xs font-mono text-muted">
             Tiền tố: <span className="font-semibold text-text">{catalog.serialPrefix || `${catalog.modelCode}-`}</span>xxxx
           </p>

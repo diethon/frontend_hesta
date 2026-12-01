@@ -14,9 +14,9 @@ export const ActiveContractBanner: React.FC = () => {
     listMyContracts()
       .then((rows) => {
         if (!mounted) return;
-        const ongoing = rows.find(
-          (c) => c.status !== 'HANDED_OVER' && c.status !== 'CANCELLED'
-        );
+        // Chỉ nhắc khi khách cần làm gì đó: hợp đồng đã gửi và đang chờ khách ký.
+        // Sau khi ký (online hoặc ký trực tiếp với nhân viên) banner tự ẩn, khách vẫn theo dõi ở trang Hợp đồng.
+        const ongoing = rows.find((c) => c.status === 'QUOTED');
         setActiveContract(ongoing ?? null);
       })
       .catch(() => {
@@ -47,7 +47,7 @@ export const ActiveContractBanner: React.FC = () => {
             </span>
           </div>
           <p className="text-xs text-muted truncate mt-0.5">
-            {activeContract.homeName || 'Nhà HESTA'} · Giá trị {formatVnd(activeContract.totalAmount)} · Bấm để theo dõi, ký hợp đồng hoặc xác nhận đặt cọc.
+            {activeContract.homeName || 'Nhà HESTA'} · Giá trị {formatVnd(activeContract.totalAmount)} · HESTA đã gửi hợp đồng, mời bạn xem và ký.
           </p>
         </div>
       </div>
@@ -57,7 +57,7 @@ export const ActiveContractBanner: React.FC = () => {
         onClick={() => navigate(`/contracts/${activeContract.id}`)}
         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary-hover transition-colors cursor-pointer shrink-0"
       >
-        Mở hồ sơ hợp đồng
+        Xem &amp; ký hợp đồng
         <ArrowRight className="w-3.5 h-3.5" />
       </button>
     </div>
