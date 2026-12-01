@@ -2,8 +2,17 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppSelector } from '../../store/hooks';
 import { selectCurrentHomeId, selectCurrentUser } from '../../store/selectors';
-import { processVoiceCommand, checkVoiceServiceHealth, getTtsAudioUrl, getVoiceSuggestions, VOICE_SERVICE_URL } from '../../services/voiceApi';
+import {
+  processVoiceCommand,
+  processVoiceAudio,
+  checkVoiceServiceHealth,
+  getTtsAudioUrl,
+  getVoiceSuggestions,
+  VOICE_SERVICE_URL,
+  VOICE_STT_MODE,
+} from '../../services/voiceApi';
 import type { VoiceCommandResponse, SubCommandResult } from '../../services/voiceApi';
+import { startEdgeAudioCapture, type EdgeAudioRecorderHandle } from '../../services/webAudioRecorder';
 
 /* ── Trạng thái voice ── */
 type VoiceState = 'idle' | 'listening' | 'processing' | 'success' | 'error';
@@ -237,6 +246,7 @@ export const VoiceAssistantButton: React.FC = () => {
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
 
   const recognitionRef = useRef<any>(null);
+  const recorderRef = useRef<EdgeAudioRecorderHandle | null>(null);
   const modalRef = useRef<HTMLDivElement>(null);
   const autoCloseTimerRef = useRef<any>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
@@ -463,9 +473,15 @@ export const VoiceAssistantButton: React.FC = () => {
     };
   }, [isOpen]);
 
-  /* ── Cleanup recognition & speech khi unmount ── */
+  /* ── Cleanup recognition, recorder & speech khi unmount ── */
   useEffect(() => {
     return () => {
+      if (recorderRef.current) {
+        try {
+          recorderRef.current.cancel();
+        } catch {}
+        recorderRef.current = null;
+      }
       if (recognitionRef.current) {
         try {
           recognitionRef.current.abort();
@@ -482,6 +498,12 @@ export const VoiceAssistantButton: React.FC = () => {
   /* ── Dọn dẹp khi đóng ── */
   const handleClose = useCallback(() => {
     activeRequestIdRef.current += 1;
+    if (recorderRef.current) {
+      try {
+        recorderRef.current.cancel();
+      } catch {}
+      recorderRef.current = null;
+    }
     if (recognitionRef.current) {
       try {
         recognitionRef.current.abort();
@@ -499,7 +521,87 @@ export const VoiceAssistantButton: React.FC = () => {
     setResult(null);
   }, [stopAllAudio]);
 
-  /* ── Gửi text command → voice service ── */
+  /* ── Xử lý phản hồi chung cho cả text command và edge audio STT ── */
+  const applyVoiceSuccessResponse = useCallback(
+    (resp: VoiceCommandResponse, fallbackTranscript: string, reqId: number) => {
+      if (activeRequestIdRef.current !== reqId) return;
+
+      const finalTranscript = polishVoiceTranscript(resp.transcript || fallbackTranscript);
+      if (finalTranscript) {
+        setTranscript(finalTranscript);
+      }
+
+      const directUrl = resp.audioUrl ? `${VOICE_SERVICE_URL}${resp.audioUrl}` : null;
+      const audioPayload = resp.audioData || directUrl;
+
+      const voiceResult: VoiceResult = {
+        success: resp.success,
+        message: resp.message,
+        transcript: finalTranscript,
+        durationMs: resp.totalDurationMs,
+        errorCode: resp.errorCode,
+        status: resp.status,
+        subCommands: resp.subCommands,
+        audioPayload,
+      };
+
+      setServiceOnline(true);
+      setResult(voiceResult);
+      setVoiceState(resp.success ? 'success' : 'error');
+      if (finalTranscript) {
+        setHistory((prev) => [voiceResult, ...prev.filter((h) => h.transcript !== finalTranscript)].slice(0, 8));
+      }
+
+      if (resp.message) {
+        speakResponse(resp.message, audioPayload, resp.errorCode);
+      }
+
+      autoCloseTimerRef.current = setTimeout(() => {
+        if (activeRequestIdRef.current === reqId) {
+          setVoiceState((prev) => (prev === 'success' || prev === 'error' ? 'idle' : prev));
+        }
+      }, 5000);
+    },
+    [speakResponse],
+  );
+
+  const applyVoiceErrorResponse = useCallback(
+    (err: any, fallbackTranscript: string, reqId: number) => {
+      if (activeRequestIdRef.current !== reqId) return;
+
+      const rawErr = String(err?.message || '');
+      const isHttp500 = rawErr.startsWith('Voice service error: 500');
+      const isHttp4xx = rawErr.startsWith('Voice service error: 4');
+      const isServerReachable = isHttp500 || isHttp4xx;
+
+      const friendlyMsg = formatVoiceNetworkError(err);
+      const errCode = isServerReachable ? 'INTERNAL_ERROR' : 'CONNECTION_ERROR';
+      const fallbackAudio = isServerReachable
+        ? getLocalFallbackAudioUrl('INTENT_NOT_FOUND', friendlyMsg)
+        : getLocalFallbackAudioUrl('CONNECTION_ERROR', friendlyMsg);
+      const voiceResult: VoiceResult = {
+        success: false,
+        message: friendlyMsg,
+        transcript: fallbackTranscript,
+        durationMs: 0,
+        errorCode: errCode,
+        status: 'ERROR',
+        audioPayload: fallbackAudio,
+      };
+      if (!isServerReachable) {
+        setServiceOnline(false);
+      }
+      setResult(voiceResult);
+      setVoiceState('error');
+      if (fallbackTranscript) {
+        setHistory((prev) => [voiceResult, ...prev.filter((h) => h.transcript !== fallbackTranscript)].slice(0, 8));
+      }
+      speakResponse(voiceResult.message, fallbackAudio, errCode);
+    },
+    [speakResponse],
+  );
+
+  /* ── Gửi text command → voice service (dùng cho nút lệnh nhanh & fallback Web Speech) ── */
   const sendCommand = useCallback(
     async (text: string) => {
       const cleanText = polishVoiceTranscript(text);
@@ -520,83 +622,37 @@ export const VoiceAssistantButton: React.FC = () => {
           homeId: currentHomeId || '',
           userId: user?.id,
         });
-
-        // Bỏ qua phản hồi đến muộn nếu người dùng đã gửi lệnh mới hoặc đóng modal
-        if (activeRequestIdRef.current !== reqId) return;
-
-        const directUrl = resp.audioUrl ? `${VOICE_SERVICE_URL}${resp.audioUrl}` : null;
-        const audioPayload = resp.audioData || directUrl;
-
-        const voiceResult: VoiceResult = {
-          success: resp.success,
-          message: resp.message,
-          transcript: resp.transcript || cleanText,
-          durationMs: resp.totalDurationMs,
-          errorCode: resp.errorCode,
-          status: resp.status,
-          subCommands: resp.subCommands,
-          audioPayload,
-        };
-
-        setServiceOnline(true);
-        setResult(voiceResult);
-        setVoiceState(resp.success ? 'success' : 'error');
-        setHistory((prev) => [voiceResult, ...prev.filter((h) => h.transcript !== cleanText)].slice(0, 8));
-
-        // Phát giọng nói tiếng Việt chuẩn tự nhiên (ưu tiên Base64 phát tức thì < 10ms)
-        if (resp.message) {
-          speakResponse(resp.message, audioPayload, resp.errorCode);
-        }
-
-        // Tự động chuyển về idle sau 5s nếu không có phiên nghe/lệnh mới
-        autoCloseTimerRef.current = setTimeout(() => {
-          if (activeRequestIdRef.current === reqId) {
-            setVoiceState((prev) => (prev === 'success' || prev === 'error' ? 'idle' : prev));
-          }
-        }, 5000);
+        applyVoiceSuccessResponse(resp, cleanText, reqId);
       } catch (err: any) {
-        if (activeRequestIdRef.current !== reqId) return;
-
-        const rawErr = String(err?.message || '');
-        const isHttp500 = rawErr.startsWith('Voice service error: 500');
-        const isHttp4xx = rawErr.startsWith('Voice service error: 4');
-        const isServerReachable = isHttp500 || isHttp4xx;
-
-        const friendlyMsg = formatVoiceNetworkError(err);
-        const errCode = isServerReachable ? 'INTERNAL_ERROR' : 'CONNECTION_ERROR';
-        const fallbackAudio = isServerReachable
-          ? getLocalFallbackAudioUrl('INTENT_NOT_FOUND', friendlyMsg)
-          : getLocalFallbackAudioUrl('CONNECTION_ERROR', friendlyMsg);
-        const voiceResult: VoiceResult = {
-          success: false,
-          message: friendlyMsg,
-          transcript: cleanText,
-          durationMs: 0,
-          errorCode: errCode,
-          status: 'ERROR',
-          audioPayload: fallbackAudio,
-        };
-        if (!isServerReachable) {
-          setServiceOnline(false);
-        }
-        setResult(voiceResult);
-        setVoiceState('error');
-        setHistory((prev) => [voiceResult, ...prev.filter((h) => h.transcript !== cleanText)].slice(0, 8));
-
-        speakResponse(voiceResult.message, fallbackAudio, errCode);
+        applyVoiceErrorResponse(err, cleanText, reqId);
       }
     },
-    [currentHomeId, user?.id, speakResponse],
+    [currentHomeId, user?.id, applyVoiceSuccessResponse, applyVoiceErrorResponse],
   );
 
-  /* ── Bắt đầu nghe giọng nói ── */
-  const startListening = useCallback(() => {
-    // Mở khóa âm thanh trước cho trình duyệt để tránh bị chặn phát giọng đọc
-    unlockAudioPlayer();
+  /* ── Gửi file ghi âm WAV 16kHz → voice-service chạy Sherpa-ONNX Zipformer VI cục bộ ── */
+  const sendAudioCommand = useCallback(
+    async (wavBlob: Blob) => {
+      const reqId = ++activeRequestIdRef.current;
+      if (autoCloseTimerRef.current) {
+        clearTimeout(autoCloseTimerRef.current);
+      }
 
-    // Dừng giọng đọc nếu đang nói dở để lắng nghe người dùng
-    stopAllAudio();
+      setVoiceState('processing');
+      setTranscript('');
 
+      try {
+        const resp = await processVoiceAudio(wavBlob, currentHomeId || '', user?.id);
+        applyVoiceSuccessResponse(resp, '', reqId);
+      } catch (err: any) {
+        applyVoiceErrorResponse(err, '', reqId);
+      }
+    },
+    [currentHomeId, user?.id, applyVoiceSuccessResponse, applyVoiceErrorResponse],
+  );
+
+  /* ── Luồng Web Speech API dự phòng (tạm tắt mặc định, bật lại bằng VITE_VOICE_STT_MODE=web_speech) ── */
+  const startWebSpeechListening = useCallback(() => {
     if (!SpeechRecognition) {
       setResult({
         success: false,
@@ -607,11 +663,6 @@ export const VoiceAssistantButton: React.FC = () => {
       setVoiceState('error');
       return;
     }
-
-    if (autoCloseTimerRef.current) {
-      clearTimeout(autoCloseTimerRef.current);
-    }
-    setResult(null);
 
     const recognition = new SpeechRecognition();
     recognition.lang = 'vi-VN';
@@ -681,10 +732,108 @@ export const VoiceAssistantButton: React.FC = () => {
     } catch (e) {
       console.warn('Recognition start warning:', e);
     }
-  }, [sendCommand, stopAllAudio, unlockAudioPlayer]);
+  }, [sendCommand]);
 
-  /* ── Dừng nghe ── */
+  /* ── Luồng Edge AI STT mặc định: ghi âm WAV 16kHz cục bộ → Sherpa-ONNX Zipformer VI trên server ── */
+  const startEdgeAudioListening = useCallback(async () => {
+    const captureReqId = activeRequestIdRef.current;
+    try {
+      const handle = await startEdgeAudioCapture({
+        maxSilenceMs: 700,
+        noSpeechTimeoutMs: 5500,
+        maxDurationMs: 10000,
+        prerollMs: 350,
+      });
+
+      if (activeRequestIdRef.current !== captureReqId) {
+        handle.cancel();
+        return;
+      }
+
+      recorderRef.current = handle;
+      setVoiceState('listening');
+      setTranscript('');
+
+      const capture = await handle.result;
+      if (recorderRef.current === handle) {
+        recorderRef.current = null;
+      }
+      if (capture.reason === 'cancelled' || activeRequestIdRef.current !== captureReqId) {
+        return;
+      }
+      if (!capture.wavBlob || capture.reason === 'no-speech') {
+        setResult({
+          success: false,
+          message: 'Không nhận ra giọng nói. Vui lòng bấm mic và thử lại.',
+          transcript: '',
+          durationMs: 0,
+        });
+        setVoiceState('error');
+        return;
+      }
+      await sendAudioCommand(capture.wavBlob);
+    } catch (err: any) {
+      recorderRef.current = null;
+      const errName = String(err?.name || err?.message || '');
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        setResult({
+          success: false,
+          message: 'Microphone bị chặn. Vui lòng cấp quyền truy cập microphone trên thanh địa chỉ trình duyệt.',
+          transcript: '',
+          durationMs: 0,
+        });
+      } else if (errName === 'NOT_SUPPORTED') {
+        setResult({
+          success: false,
+          message: 'Trình duyệt không hỗ trợ ghi âm microphone (cần HTTPS hoặc localhost).',
+          transcript: '',
+          durationMs: 0,
+        });
+      } else {
+        setResult({
+          success: false,
+          message: `Không thể mở microphone: ${errName || 'Lỗi thiết bị'}`,
+          transcript: '',
+          durationMs: 0,
+        });
+      }
+      setVoiceState('error');
+    }
+  }, [sendAudioCommand]);
+
+  /* ── Bắt đầu nghe giọng nói (Mặc định Edge AI Local; Web Speech API tạm tắt để dự phòng) ── */
+  const startListening = useCallback(() => {
+    unlockAudioPlayer();
+    stopAllAudio();
+
+    if (recorderRef.current) {
+      recorderRef.current.cancel();
+      recorderRef.current = null;
+    }
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.abort();
+      } catch {}
+      recognitionRef.current = null;
+    }
+    if (autoCloseTimerRef.current) {
+      clearTimeout(autoCloseTimerRef.current);
+    }
+    setResult(null);
+
+    if (VOICE_STT_MODE === 'web_speech') {
+      startWebSpeechListening();
+    } else {
+      void startEdgeAudioListening();
+    }
+  }, [stopAllAudio, unlockAudioPlayer, startEdgeAudioListening, startWebSpeechListening]);
+
+  /* ── Dừng nghe (với Edge AI sẽ chốt & gửi ngay đoạn đã nói) ── */
   const stopListening = useCallback(() => {
+    if (recorderRef.current) {
+      recorderRef.current.stopAndSubmit();
+      return;
+    }
     if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
