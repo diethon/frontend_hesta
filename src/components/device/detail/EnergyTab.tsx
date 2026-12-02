@@ -4,6 +4,7 @@ import { Icon } from '../../home/HomeIcons';
 import type { DeviceEnergyBreakdown } from '../../../types/energy';
 import type { DeviceUptimeResponse, DeviceHealthResponse, DeviceResponse } from '../../../types/device';
 import type { FigmaDeviceType, DetailDeviceInput } from './detailTypes';
+import { resolveDefaultDeviceWattage } from '../deviceHelpers';
 import { updateDeviceConfig } from '../../../services/deviceApi';
 import { getDeviceEnergy, deviceEnergyKey } from '../../../services/energyApi';
 import { peekCache } from '../../../services/queryCache';
@@ -38,7 +39,6 @@ export const EnergyTab: React.FC<EnergyTabProps> = ({
 }) => {
   const isGate = resolvedType === 'Cổng';
   const isSensor = resolvedType === 'Cảm biến';
-  const isAc = resolvedType === 'Điều hòa';
 
   const devId = device?.raw?.id || device?.id;
   const [range, setRange] = useState<'7 ngày' | '30 ngày'>('30 ngày');
@@ -69,12 +69,13 @@ export const EnergyTab: React.FC<EnergyTabProps> = ({
 
   // Wattage Configuration
   const rawCustomWattage = device?.raw?.settings?.wattage ?? device?.settings?.wattage;
+  const rawDeviceType = device?.raw?.deviceType || device?.deviceType;
   const currentWattage =
     propWattage !== undefined
       ? propWattage
       : rawCustomWattage !== undefined
       ? Number(rawCustomWattage)
-      : (energyData?.wattage ?? (isAc ? 750 : isSensor ? 2 : 40));
+      : (energyData?.wattage ?? resolveDefaultDeviceWattage(rawDeviceType, resolvedType, isSensor));
   const hasCustomWattage =
     propHasCustomWattage !== undefined ? propHasCustomWattage : rawCustomWattage !== undefined;
 
@@ -116,9 +117,6 @@ export const EnergyTab: React.FC<EnergyTabProps> = ({
         ...existingSettings,
         wattage: parsedWatt,
       };
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(`hesta_wattage_${targetId}`, String(parsedWatt));
-      }
       const updated = await updateDeviceConfig(targetId, {
         name: device?.raw?.name || device?.name,
         settings: updatedSettings,

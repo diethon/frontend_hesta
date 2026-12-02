@@ -15,10 +15,24 @@ interface SceneScheduleSectionProps {
   onSchedulesChange?: (schedules: Schedule[], edited: boolean) => void;
   /** Load the saved times but keep every change local; the parent saves them (or drops them on cancel). */
   draft?: boolean;
+  /** Draft times to show on mount (e.g. from a template) before anything is saved. */
+  initialSchedules?: Schedule[];
 }
 
 const DAY_LABELS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const DAY_NAMES = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
+
+/** "HH:mm:ss" whatever the server sent ("07:30" or "07:30:15"). */
+export function formatScheduleTime(time?: string | null): string {
+  const [h = '00', m = '00', s = '00'] = (time || '').split(':');
+  return `${h.padStart(2, '0')}:${m.padStart(2, '0')}:${s.slice(0, 2).padStart(2, '0')}`;
+}
+
+/** For display: "07:30:00" → "07:30"; seconds are only shown when actually set. */
+export function displayScheduleTime(time?: string | null): string {
+  const hms = formatScheduleTime(time);
+  return hms.endsWith(':00') ? hms.slice(0, 5) : hms;
+}
 
 export function formatRepeatDays(days: number[]): string {
   if (!days || days.length === 0 || days.length === 7) return 'Hằng ngày';
@@ -39,11 +53,12 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
   onScheduleCountChange,
   onSchedulesChange,
   draft = false,
+  initialSchedules,
 }) => {
   const effectiveTargetId = targetId || sceneId;
   // Changes go to the server right away only when there is a saved target and the parent did not ask for a draft.
   const live = Boolean(effectiveTargetId) && !draft;
-  const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [schedules, setSchedules] = useState<Schedule[]>(initialSchedules ?? []);
   const [loading, setLoading] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -51,6 +66,7 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
   // Form states for inline add/edit card
   const [hour, setHour] = useState('07');
   const [minute, setMinute] = useState('00');
+  const [second, setSecond] = useState('00');
   const [selectedDays, setSelectedDays] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -76,11 +92,19 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
     void fetchSchedules();
   }, [fetchSchedules]);
 
+  // Tell the parent outside setState: calling it from an updater updates SceneEditor during this render.
+  const commitSchedules = (next: Schedule[]) => {
+    setSchedules(next);
+    onScheduleCountChange?.(next.length);
+    onSchedulesChange?.(next, true);
+  };
+
   // Open inline add form
   const handleOpenAdd = () => {
     setEditingId(null);
     setHour('07');
     setMinute('00');
+    setSecond('00');
     setSelectedDays([]);
     setAdding(true);
   };
@@ -88,9 +112,10 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
   // Open inline edit form
   const handleOpenEdit = (sch: Schedule) => {
     setEditingId(sch.id);
-    const parts = (sch.scheduledTime || '07:00').slice(0, 5).split(':');
+    const parts = (sch.scheduledTime || '07:00:00').slice(0, 8).split(':');
     setHour(parts[0] || '07');
     setMinute(parts[1] || '00');
+    setSecond(parts[2] || '00');
     setSelectedDays(sch.repeatDays || []);
     setAdding(true);
   };
@@ -102,10 +127,10 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
   };
 
   // Check overlap with other schedules
-  const currentFormattedTime = `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`;
+  const currentFormattedTime = `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}:${second.padStart(2, '0')}`;
   const overlappingSchedule = schedules.find((s) => {
     if (editingId && s.id === editingId) return false;
-    const sTime = (s.scheduledTime || '').slice(0, 5);
+    const sTime = formatScheduleTime(s.scheduledTime);
     if (sTime !== currentFormattedTime) return false;
 
     // Both every day
@@ -135,7 +160,7 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
   // Save schedule
   const handleSaveSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
-    const timeString = `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`;
+    const timeString = currentFormattedTime;
     const payload: ScheduleInput = {
       scheduledTime: timeString,
       repeatDays: selectedDays,
@@ -150,14 +175,9 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
         repeatDays: selectedDays,
         active: true,
       };
-      setSchedules((prev) => {
-        const next = editingId
-          ? prev.map((s) => (s.id === editingId ? draftSch : s))
-          : [...prev, draftSch];
-        onScheduleCountChange?.(next.length);
-        onSchedulesChange?.(next, true);
-        return next;
-      });
+      commitSchedules(
+        editingId ? schedules.map((s) => (s.id === editingId ? draftSch : s)) : [...schedules, draftSch]
+      );
       handleCloseForm();
       if (!draft) notify.success('Đã lưu lịch tự động');
       return;
@@ -181,11 +201,7 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
   const handleToggleSchedule = async (sch: Schedule) => {
     const nextState = !sch.active;
     // Optimistic
-    setSchedules((prev) => {
-      const next = prev.map((s) => (s.id === sch.id ? { ...s, active: nextState } : s));
-      onSchedulesChange?.(next, true);
-      return next;
-    });
+    commitSchedules(schedules.map((s) => (s.id === sch.id ? { ...s, active: nextState } : s)));
 
     if (live && !sch.id.startsWith('temp_')) {
       try {
@@ -202,11 +218,7 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
         );
       } catch (err) {
         // Revert
-        setSchedules((prev) => {
-          const reverted = prev.map((s) => (s.id === sch.id ? { ...s, active: sch.active } : s));
-          onSchedulesChange?.(reverted, true);
-          return reverted;
-        });
+        commitSchedules(schedules.map((s) => (s.id === sch.id ? { ...s, active: sch.active } : s)));
         notify.error(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái lịch');
       }
     }
@@ -214,14 +226,9 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
 
   // Delete schedule
   const handleDeleteSchedule = async (sch: Schedule) => {
-    if (!await confirmDialog({ title: `Xóa lịch chạy ${sch.scheduledTime.slice(0, 5)}?`, description: 'Kịch bản sẽ không còn tự chạy vào giờ này.', confirmText: 'Xóa lịch', variant: 'danger' })) return;
+    if (!await confirmDialog({ title: `Xóa lịch chạy ${displayScheduleTime(sch.scheduledTime)}?`, description: 'Kịch bản sẽ không còn tự chạy vào giờ này.', confirmText: 'Xóa lịch', variant: 'danger' })) return;
 
-    setSchedules((prev) => {
-      const next = prev.filter((s) => s.id !== sch.id);
-      onScheduleCountChange?.(next.length);
-      onSchedulesChange?.(next, true);
-      return next;
-    });
+    commitSchedules(schedules.filter((s) => s.id !== sch.id));
 
     if (live && !sch.id.startsWith('temp_')) {
       try {
@@ -242,7 +249,7 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
       ) : schedules.length > 0 ? (
         <div className="space-y-2">
           {schedules.map((sch) => {
-            const timeStr = (sch.scheduledTime || '').slice(0, 5);
+            const timeStr = displayScheduleTime(sch.scheduledTime);
             return (
               <div
                 key={sch.id}
@@ -314,7 +321,7 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
           {/* Time Picker 24h */}
           <div className="space-y-1">
             <label className="text-[10px] font-bold text-[var(--secondary)] uppercase tracking-wider block">
-              Giờ kích hoạt (24h)
+              Giờ kích hoạt (giờ : phút)
             </label>
             <div className="flex items-center gap-2 justify-center py-2 bg-[var(--solid)] rounded-xl border border-[var(--border)]">
               <input
@@ -324,6 +331,7 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
                 value={hour}
                 onChange={(e) => setHour(e.target.value.slice(-2))}
                 className="w-12 text-center text-lg font-bold bg-transparent text-[var(--text)] focus:outline-none"
+                aria-label="Giờ"
               />
               <span className="text-lg font-bold text-[var(--tertiary)]">:</span>
               <input
@@ -333,6 +341,7 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
                 value={minute}
                 onChange={(e) => setMinute(e.target.value.slice(-2))}
                 className="w-12 text-center text-lg font-bold bg-transparent text-[var(--text)] focus:outline-none"
+                aria-label="Phút"
               />
             </div>
           </div>
@@ -386,7 +395,7 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
 
           {overlappingSchedule && (
             <p className="text-[10px] text-amber-600 font-medium">
-              Trùng giờ với một lịch chạy hiện có ({overlappingSchedule.scheduledTime.slice(0, 5)}).
+              Trùng giờ với một lịch chạy hiện có ({displayScheduleTime(overlappingSchedule.scheduledTime)}).
             </p>
           )}
 

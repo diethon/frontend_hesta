@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { LoginForm } from '../components/auth/LoginForm';
 import { RegisterForm } from '../components/auth/RegisterForm';
 import { ForgotPasswordForm } from '../components/auth/ForgotPasswordForm';
@@ -22,9 +22,16 @@ import { ScenePage } from '../components/scene/ScenePage';
 import { AutomationRulePage } from '../components/automation/AutomationRulePage';
 import { RecommendationsPage } from '../components/automation/RecommendationsPage';
 import { ParentalGuardianRouteWrapper } from '../components/guardian/ParentalGuardianRouteWrapper';
+import { SecurityCenterPage } from '../components/security/SecurityCenterPage';
+import { ProfilePage } from '../components/profile/ProfilePage';
 import { EnergyDashboardPage } from '../components/energy/EnergyDashboardPage';
 import { FallDetectionPage } from '../components/emergency/FallDetectionPage';
 import { MemberPage } from '../components/member/MemberPage';
+import { MaintenancePage } from '../components/maintenance/MaintenancePage';
+import { AdminMaintenancePage } from '../components/maintenance/AdminMaintenancePage';
+import { UserContractsPage } from '../components/contracts/UserContractsPage';
+import { AdminContractsPage } from '../components/contracts/AdminContractsPage';
+import { NotFoundPage } from '../components/ui/NotFoundPage';
 
 export function AppRoutes() {
   const { initialized, user, login, logout, updateUser } = useRouteSession();
@@ -51,9 +58,6 @@ export function AppRoutes() {
 
   return (
     <Routes>
-      <Route path="/fall-detection" element={<FallDetectionPage />} />
-      <Route path="/camera-ai" element={<FallDetectionPage />} />
-      <Route path="/home/:homeId/fall-detection" element={<FallDetectionPage />} />
       <Route path="/twin-demo" element={<Suspense fallback={<p role="status" className="p-8 text-muted">Đang mở căn hộ mẫu…</p>}><TwinDemoPage /></Suspense>} />
       <Route path="/login" element={
         <LoginForm
@@ -96,28 +100,45 @@ export function AppRoutes() {
         <Navigate to={{ pathname: '/login', search: location.search, hash: location.hash }} state={state} replace />
       )} />
       <Route element={<RequireAuth initialized={initialized} user={user} />}>
-        <Route path="/home" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <HomePage user={user!} onLogout={logout} onProfileUpdate={updateUser} />} />
-        <Route path="/homes/:homeId/scenes" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <ScenePage />} />
-        <Route path="/homes/:homeId/scenes/:sceneId" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <ScenePage />} />
-        <Route path="/homes/:homeId/automation-rules" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <AutomationRulePage />} />
-        <Route path="/homes/:homeId/recommendations" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <RecommendationsPage />} />
-        <Route path="/homes/:homeId/guardian" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <ParentalGuardianRouteWrapper />} />
+        <Route path="/home" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <HomePage user={user!} onLogout={logout} />} />
+        <Route path="/contracts" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin/contracts" replace /> : <UserContractsPage user={user!} onLogout={logout} />} />
+        <Route path="/contracts/:contractId" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin/contracts" replace /> : <UserContractsPage user={user!} onLogout={logout} />} />
+        <Route element={<>
+          <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" />
+          <Outlet />
+        </>}>
+          <Route path="/profile" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <ProfilePage user={user!} onLogout={logout} onProfileUpdate={updateUser} />} />
+          <Route path="/homes/:homeId/scenes" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <ScenePage />} />
+          <Route path="/homes/:homeId/scenes/:sceneId" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <ScenePage />} />
+          <Route path="/homes/:homeId/automation-rules" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <AutomationRulePage />} />
+          <Route path="/homes/:homeId/recommendations" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <RecommendationsPage />} />
+          <Route path="/homes/:homeId/guardian" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <ParentalGuardianRouteWrapper />} />
+          <Route path="/homes/:homeId/security" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <SecurityCenterPage />} />
+          <Route path="/home/:homeId/digital-twin" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <Suspense fallback={<p role="status" className="p-8 text-muted">Đang tải Digital Twin…</p>}><DigitalTwinPage /></Suspense>} />
+        </Route>
+        <Route path="/homes/:homeId/anomalies" element={<Navigate to="../security?tab=anomalies" relative="path" replace />} />
+        <Route path="/homes/:homeId/maintenance" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin/maintenance" replace /> : <MaintenancePage />} />
         <Route path="/homes/:homeId/members" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <MemberPage />} />
         <Route path="/home/:homeId/members" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <MemberPage />} />
         <Route path="/home/:homeId/devices" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <DevicePage />} />
         <Route path="/home/:homeId/energy" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <EnergyDashboardPage />} />
-        <Route path="/home/:homeId/digital-twin" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <Suspense fallback={<p role="status" className="p-8 text-muted">Đang tải Digital Twin…</p>}><DigitalTwinPage /></Suspense>} />
+        <Route path="/home/:homeId/fall-detection" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <FallDetectionPage />} />
+        <Route path="/fall-detection" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <FallDetectionPage />} />
+        <Route path="/camera-ai" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <FallDetectionPage />} />
         <Route element={<RequireAdmin initialized={initialized} user={user} />}>
           <Route path="/admin" element={<AdminDashboard user={user!} onLogout={logout} onProfileUpdate={updateUser} />} />
           <Route path="/admin/devices" element={<Navigate to="/admin" replace />} />
           <Route path="/admin/users" element={<AdminUsersPage user={user!} onLogout={logout} onProfileUpdate={updateUser} />} />
           <Route path="/admin/diagnostics" element={<SystemDiagnosticsPage user={user!} onLogout={logout} onProfileUpdate={updateUser} />} />
+          <Route path="/admin/maintenance" element={<AdminMaintenancePage user={user!} onLogout={logout} onProfileUpdate={updateUser} />} />
+          <Route path="/admin/contracts" element={<AdminContractsPage user={user!} onLogout={logout} onProfileUpdate={updateUser} />} />
         </Route>
       </Route>
-      <Route path="*" element={
+      <Route path="/" element={
         <Navigate to={{ pathname: defaultRoute(user), search: location.search, hash: location.hash }}
           state={state} replace />
       } />
+      <Route path="*" element={initialized ? <NotFoundPage homePath={defaultRoute(user)} user={user} /> : null} />
     </Routes>
   );
 }

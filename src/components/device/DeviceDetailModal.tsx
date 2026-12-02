@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { X, MoreHorizontal } from 'lucide-react';
+import { X, Sparkles, Wrench } from 'lucide-react';
+import { useNavigate } from 'react-router';
 import type { DeviceResponse, DeviceShadowResponse } from '../../types/device';
 import {
   updateDeviceConfig,
@@ -11,6 +12,10 @@ import {
   extendDeviceAutomation,
 } from '../../services/deviceApi';
 import { useOverrideCountdown } from './useOverrideCountdown';
+import {
+  purgeLegacyWattageLocalStorage,
+  resolveDefaultDeviceWattage,
+} from './deviceHelpers';
 import { notify } from '../ui/notify';
 import { getErrorMessage } from '../../utils/errors';
 import './device-detail.css';
@@ -57,6 +62,8 @@ const DeviceDetailInner: React.FC<DeviceDetailModalProps & { device: DetailDevic
   onBrightnessChange,
 }) => {
   const devId = device?.raw?.id || device?.id;
+  const reportHomeId = device?.raw?.homeId;
+  const navigate = useNavigate();
   const resolvedType = resolveFigmaDeviceType(device);
   const isReadOnly = device?.accessLevel === 'VIEW' || device?.raw?.accessLevel === 'VIEW';
   const isUnknown = device?.raw?.status === 'UNKNOWN' || device?.status === 'UNKNOWN';
@@ -66,13 +73,35 @@ const DeviceDetailInner: React.FC<DeviceDetailModalProps & { device: DetailDevic
   // Active tab state (resets to 'control' when device id changes inside DetailTabs)
   const [activeTab, setActiveTab] = useState<DetailTabType>('control');
 
-  // Header Rename and Menu states
+  // Header Rename state
   const [prevDevice, setPrevDevice] = useState(device);
   const [name, setName] = useState(device?.name || '');
   const [rename, setRename] = useState(false);
-  const [menu, setMenu] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Lock background page scroll while modal is open so scrolling inside detail modal never scrolls the page underneath
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const htmlEl = document.documentElement;
+    const bodyEl = document.body;
+    const prevHtmlOverflow = htmlEl.style.overflow;
+    const prevBodyOverflow = bodyEl.style.overflow;
+    const prevBodyPaddingRight = bodyEl.style.paddingRight;
+    const scrollbarWidth = window.innerWidth - htmlEl.clientWidth;
+
+    htmlEl.style.overflow = 'hidden';
+    bodyEl.style.overflow = 'hidden';
+    if (scrollbarWidth > 0) {
+      bodyEl.style.paddingRight = `${scrollbarWidth}px`;
+    }
+
+    return () => {
+      htmlEl.style.overflow = prevHtmlOverflow;
+      bodyEl.style.overflow = prevBodyOverflow;
+      bodyEl.style.paddingRight = prevBodyPaddingRight;
+    };
+  }, []);
 
   // Power and light level states
   const [isOn, setIsOn] = useState(() => Boolean(device?.on));
@@ -81,28 +110,6 @@ const DeviceDetailInner: React.FC<DeviceDetailModalProps & { device: DetailDevic
     if (device?.currentState?.brightness) return Number(device.currentState.brightness);
     return 80;
   });
-
-  // Adjust state when device prop changes (official React pattern)
-  if (device !== prevDevice) {
-    setPrevDevice(device);
-    setName(device?.name || '');
-    setIsOn(Boolean(device?.on));
-    if (typeof device?.brightness === 'number') {
-      setLightLevel(device.brightness);
-    } else if (device?.currentState?.brightness) {
-      setLightLevel(Number(device.currentState.brightness));
-    }
-  }
-
-  const handleToggleCurrent = () => {
-    if (isReadOnly) {
-      notify.warning('Bạn chỉ có quyền xem thiết bị này');
-      return;
-    }
-    if (disabled) return;
-    setIsOn((prev) => !prev);
-    onTogglePower?.();
-  };
 
   // AC Temp & Mode
   const [acTemp, setAcTemp] = useState<number>(() => {
@@ -117,8 +124,37 @@ const DeviceDetailInner: React.FC<DeviceDetailModalProps & { device: DetailDevic
   // Gate State
   const [gateState, setGateState] = useState<string>(() => {
     const raw = String(device?.raw?.currentState?.state ?? device?.currentState?.state ?? '').toUpperCase();
-    return raw === 'OPEN' || raw === 'OPENING' ? 'Mở' : raw === 'CLOSED' || raw === 'CLOSING' ? 'Đóng' : 'Dừng';
+    return raw === 'OPEN' || raw === 'OPENING' ? 'Mở' : raw === 'CLOSED' || raw === 'CLOSE' || raw === 'CLOSING' ? 'Đóng' : 'Dừng';
   });
+
+  if (device !== prevDevice) {
+    setPrevDevice(device);
+    setName(device?.name || '');
+    setIsOn(Boolean(device?.on));
+    if (typeof device?.brightness === 'number') {
+      setLightLevel(device.brightness);
+    } else if (device?.currentState?.brightness) {
+      setLightLevel(Number(device.currentState.brightness));
+    }
+    const nextGateRaw = String(device?.raw?.currentState?.state ?? device?.currentState?.state ?? '').toUpperCase();
+    setGateState(
+      nextGateRaw === 'OPEN' || nextGateRaw === 'OPENING'
+        ? 'Mở'
+        : nextGateRaw === 'CLOSED' || nextGateRaw === 'CLOSE' || nextGateRaw === 'CLOSING'
+        ? 'Đóng'
+        : 'Dừng'
+    );
+  }
+
+  const handleToggleCurrent = () => {
+    if (isReadOnly) {
+      notify.warning('Bạn chỉ có quyền xem thiết bị này');
+      return;
+    }
+    if (disabled) return;
+    setIsOn((prev) => !prev);
+    onTogglePower?.();
+  };
 
   // Unified Data Hook (fetch once per device with cancellation)
   const {
@@ -285,38 +321,36 @@ const DeviceDetailInner: React.FC<DeviceDetailModalProps & { device: DetailDevic
   };
 
   // Wattage calculation & reactive state
-  const isAc = resolvedType === 'Điều hòa';
   const isSensor = resolvedType === 'Cảm biến';
   const getInitialCustomWattage = (dev: DetailDeviceInput | null | undefined): number | undefined => {
     const rawW = dev?.raw?.settings?.wattage ?? dev?.settings?.wattage;
     if (rawW !== undefined && rawW !== null && !Number.isNaN(Number(rawW)) && Number(rawW) > 0) {
       return Number(rawW);
     }
-    const targetId = dev?.raw?.id || dev?.id;
-    if (targetId && typeof window !== 'undefined') {
-      const saved = window.localStorage.getItem(`hesta_wattage_${targetId}`);
-      if (saved !== null && !Number.isNaN(Number(saved)) && Number(saved) > 0) {
-        return Number(saved);
-      }
-    }
     return undefined;
   };
 
-  const [localCustomWattage, setLocalCustomWattage] = useState<number | undefined>(() =>
-    getInitialCustomWattage(device)
+  const serverCustomWattage = getInitialCustomWattage(device);
+  const [localCustomWattage, setLocalCustomWattage] = useState<number | undefined>(
+    serverCustomWattage
   );
-  const [prevWattageDevId, setPrevWattageDevId] = useState(devId);
-  if (devId !== prevWattageDevId) {
-    setPrevWattageDevId(devId);
-    setLocalCustomWattage(getInitialCustomWattage(device));
+  const wattageSyncKey = `${devId ?? ''}:${serverCustomWattage ?? ''}`;
+  const [prevWattageSyncKey, setPrevWattageSyncKey] = useState(wattageSyncKey);
+  if (wattageSyncKey !== prevWattageSyncKey) {
+    setPrevWattageSyncKey(wattageSyncKey);
+    setLocalCustomWattage(serverCustomWattage);
   }
 
-  const effectiveCustomWattage =
-    localCustomWattage ?? getInitialCustomWattage(device);
+  const effectiveCustomWattage = localCustomWattage ?? serverCustomWattage;
   const currentWattage =
     effectiveCustomWattage !== undefined
       ? effectiveCustomWattage
-      : (energyData?.wattage ?? (isAc ? 750 : isSensor ? 2 : 40));
+      : (energyData?.wattage ??
+          resolveDefaultDeviceWattage(
+            device?.raw?.deviceType || device?.deviceType,
+            resolvedType,
+            isSensor
+          ));
   const hasCustomWattage = effectiveCustomWattage !== undefined;
 
   const handleSaveWattage = async (newWatt: number): Promise<boolean> => {
@@ -331,11 +365,9 @@ const DeviceDetailInner: React.FC<DeviceDetailModalProps & { device: DetailDevic
       wattage: newWatt,
     };
 
-    // Optimistic local state + localStorage persistence
+    // Optimistic local state while persisting to backend DB; clear legacy localStorage override
     setLocalCustomWattage(newWatt);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(`hesta_wattage_${devId}`, String(newWatt));
-    }
+    purgeLegacyWattageLocalStorage(devId);
 
     try {
       const apiUpdated = await updateDeviceConfig(devId, {
@@ -358,21 +390,10 @@ const DeviceDetailInner: React.FC<DeviceDetailModalProps & { device: DetailDevic
       notify.success(`Đã cập nhật công suất định mức thành ${newWatt} W`);
       return true;
     } catch (err) {
-      console.warn('Update device wattage fallback to local:', err);
-      // Even if backend returns an error in demo/offline mode, keep local update consistent
-      const fallbackUpdated = {
-        ...(device?.raw || {}),
-        id: devId,
-        homeId: device?.raw?.homeId || '',
-        name: device?.raw?.name || device?.name || '',
-        deviceType: device?.raw?.deviceType || device?.deviceType || 'SWITCH',
-        status: device?.raw?.status || 'ONLINE',
-        currentState: device?.raw?.currentState || device?.currentState || {},
-        settings: updatedSettings,
-      } as DeviceResponse;
-      onDeviceUpdated?.(fallbackUpdated);
-      notify.success(`Đã lưu công suất định mức ${newWatt} W`);
-      return true;
+      console.warn('Update device wattage failed:', err);
+      setLocalCustomWattage(serverCustomWattage);
+      notify.error(getErrorMessage(err, 'Không thể cập nhật công suất định mức'));
+      return false;
     }
   };
 
@@ -418,63 +439,31 @@ const DeviceDetailInner: React.FC<DeviceDetailModalProps & { device: DetailDevic
             </span>
           </div>
 
-          {!isReadOnly && (
-            <button
-              type="button"
-              className="detail-icon-button"
-              onClick={() => setMenu(!menu)}
-              aria-label="Tùy chọn thiết bị"
-            >
-              <MoreHorizontal className="w-5 h-5" />
-            </button>
-          )}
-
-          {menu && !isReadOnly && (
-            <div className="detail-menu glass-g2">
-              <button
-                type="button"
-                onClick={() => {
-                  setMenu(false);
-                  setRename(true);
-                }}
-              >
-                Đổi tên thiết bị
-              </button>
-              {isOverrideActive ? (
+          <div className="detail-header-actions">
+            {reportHomeId && devId && (
+              // VIEW members may report or consult the diagnostic assistant; the backend checks device access.
+              <>
                 <button
                   type="button"
-                  disabled={isResumingAutomation}
-                  onClick={() => {
-                    setMenu(false);
-                    void handleResumeAutomation();
-                  }}
+                  className="detail-icon-button"
+                  title="Hỏi trợ lý chẩn đoán"
+                  aria-label="Hỏi trợ lý chẩn đoán"
+                  onClick={() => navigate(`/homes/${encodeURIComponent(reportHomeId)}/maintenance?assistant=1&deviceId=${encodeURIComponent(devId)}`)}
                 >
-                  Khôi phục tự động hóa
+                  <Sparkles className="w-5 h-5" />
                 </button>
-              ) : (
                 <button
                   type="button"
-                  disabled={isCancellingAutomation}
-                  onClick={() => {
-                    setMenu(false);
-                    void handleCancelAutomation(30);
-                  }}
+                  className="detail-icon-button"
+                  title="Báo hỏng / yêu cầu kiểm tra"
+                  aria-label="Báo hỏng thiết bị"
+                  onClick={() => navigate(`/homes/${encodeURIComponent(reportHomeId)}/maintenance?create=1&deviceId=${encodeURIComponent(devId)}`)}
                 >
-                  Tạm dừng tự động (30 phút)
+                  <Wrench className="w-5 h-5" />
                 </button>
-              )}
-              <button
-                type="button"
-                className="danger"
-                onClick={() => {
-                  setMenu(false);
-                  setConfirm(true);
-                }}
-              >
-                Xóa thiết bị
-              </button>
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </header>
 
         {/* 2. Scrollable Body containing Hero, Sticky Tabs, and Active Tab Panel */}
@@ -523,6 +512,7 @@ const DeviceDetailInner: React.FC<DeviceDetailModalProps & { device: DetailDevic
           {/* Tab Views */}
           {activeTab === 'control' && (
             <ControlTab
+              key={devId}
               device={device}
               resolvedType={resolvedType}
               disabled={disabled}

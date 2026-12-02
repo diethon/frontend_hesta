@@ -15,12 +15,20 @@ import { PickerField } from './PickerField';
 import { ConditionCard } from './ConditionCard';
 import { ActionStepCard } from './ActionStepCard';
 import { SplitButton } from './SplitButton';
-import { EventPickerSheet } from './EventPickerSheet';
+import { EventPickerSheet, SYSTEM_EVENTS } from './EventPickerSheet';
 import { ScenePickerSheet } from './ScenePickerSheet';
 import { DevicePickerSheet } from '../scene/DevicePickerSheet';
-import { SceneScheduleSection, formatRepeatDays } from '../scene/SceneScheduleSection';
+import { SceneScheduleSection, formatRepeatDays, formatScheduleTime } from '../scene/SceneScheduleSection';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { GroupPickerSheet } from './GroupPickerSheet';
+import { formatDuration } from './ruleTiming';
+import { DurationInput } from './DurationInput';
+import { getHomeDeviceGroups } from '../../services/deviceGroupApi';
+import type { DeviceGroupResponse } from '../../types/deviceGroup';
+import { DELAY_ACTION, MAX_HOLD_SECONDS } from '../../types/automation';
 import { createAutomationRule, updateAutomationRule, deleteAutomationRule } from '../../services/automationApi';
+import { approveWithRule } from '../../services/recommendationApi';
+import type { Recommendation } from '../../types/recommendation';
 import { notify } from '../ui/notify';
 import { RuleHistoryPanel } from './RuleHistoryPanel';
 import { eventLabel } from './ruleLabels';
@@ -44,6 +52,8 @@ export interface RuleEditorPanelProps {
   homeId: string;
   onDuplicate?: (rule: AutomationRule) => void;
   initialScrollToTrigger?: boolean;
+  /** Create mode only: start from this recommendation; saving accepts it with the edited rule. */
+  recommendation?: Recommendation | null;
 }
 
 export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
@@ -56,6 +66,7 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
   homeId,
   onDuplicate,
   initialScrollToTrigger = false,
+  recommendation = null,
 }) => {
   const isEdit = Boolean(rule && rule.id);
 
@@ -105,6 +116,19 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
   >({ open: false });
   const [eventPickerOpen, setEventPickerOpen] = useState(false);
   const [scenePickerIndex, setScenePickerIndex] = useState<number | null>(null);
+  const [groupPicker, setGroupPicker] = useState<{ target: 'condition' | 'action'; index: number } | null>(null);
+  const [groups, setGroups] = useState<DeviceGroupResponse[]>([]);
+  // "Only when the conditions stay true for X seconds" (0 = run at once).
+  const [holdSeconds, setHoldSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!isOpen || !homeId) return;
+    let active = true;
+    getHomeDeviceGroups(homeId).then((list) => active && setGroups(list || [])).catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [isOpen, homeId]);
 
   const nameInputRef = useRef<HTMLInputElement>(null);
 
@@ -126,6 +150,7 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
       setHasLegacyMixedOp(draft.mixedOps);
       setGlobalLogicalOp(draft.logicalOp);
       setActions(draft.actions);
+      setHoldSeconds(rule.holdSeconds || 0);
       setDraftSchedules([]);
       setExpandedActIndex(draft.actions.length > 0 ? 0 : null);
       setIsDirty(false);
@@ -140,14 +165,37 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
       setTriggerType('SENSOR');
       setConditions([]);
       setActions([]);
+      setHoldSeconds(0);
       setDraftSchedules([]);
       setExpandedCondIndex(null);
       setExpandedActIndex(null);
       setHasLegacyMixedOp(false);
       setGlobalLogicalOp('AND');
       setIsDirty(false);
+      if (recommendation) {
+        const { action, parameters } = recommendation.proposedAction;
+        const time = recommendation.triggerCondition.time.slice(0, 5);
+        const verb = action === 'TURN_ON' ? 'Bật' : action === 'TURN_OFF' ? 'Tắt' : action;
+        // Learned settings only apply when turning on; "power" is implied by the action (same as the backend).
+        const kept = action === 'TURN_ON'
+          ? Object.fromEntries(Object.entries(parameters || {}).filter(([key]) => key.toLowerCase() !== 'power'))
+          : {};
+        setShowTemplateGrid(false);
+        setName(`${verb} ${recommendation.deviceName ?? 'thiết bị'} ${time}`);
+        setDescription(recommendation.explanation);
+        setDescExpanded(true);
+        setTriggerType('SCHEDULE');
+        setActions([{ deviceId: recommendation.proposedAction.deviceId, action, parameters: kept, order: 0 }]);
+        setExpandedActIndex(0);
+        setDraftSchedules([{
+          id: `temp_${Date.now()}`,
+          scheduledTime: time,
+          repeatDays: recommendation.triggerCondition.repeatDays || [],
+          active: true,
+        }]);
+      }
     }
-  }, [rule, isOpen]);
+  }, [rule, isOpen, recommendation]);
 
   // Click outside for header ⋯ menu
   useEffect(() => {
@@ -184,7 +232,12 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
     setName(tmpl.id === 'blank' ? '' : tmpl.name);
     setTriggerType(draft.triggerType);
     setConditions(draft.conditions);
-    setActions(draft.actions);
+    const preferType = tmpl.sampleAction?.deviceType;
+    const preferred = preferType ? devices.find((d) => d.deviceType === preferType) : undefined;
+    setActions(preferred ? draft.actions.map((a) => (a.deviceId ? a : { ...a, deviceId: preferred.id })) : draft.actions);
+    setDraftSchedules(tmpl.sampleTime
+      ? [{ id: `temp_${Date.now()}`, scheduledTime: tmpl.sampleTime, repeatDays: [], active: true }]
+      : []);
     setExpandedCondIndex(draft.conditions.length > 0 ? 0 : null);
     setExpandedActIndex(draft.actions.length > 0 ? 0 : null);
   };
@@ -316,6 +369,21 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
     setExpandedActIndex(next.length - 1);
   };
 
+  const handleAddGroupAction = () => {
+    markDirty();
+    const next = [...actions, { action: 'TURN_ON', groupId: '', parameters: {}, order: actions.length }];
+    setActions(next);
+    setExpandedActIndex(next.length - 1);
+    setGroupPicker({ target: 'action', index: next.length - 1 });
+  };
+
+  const handleAddDelayAction = () => {
+    markDirty();
+    const next = [...actions, { action: DELAY_ACTION, parameters: { seconds: 30 }, order: actions.length }];
+    setActions(next);
+    setExpandedActIndex(next.length - 1);
+  };
+
   const handleUpdateAction = (index: number, updated: RuleActionInput) => {
     markDirty();
     setActions((prev) => prev.map((a, i) => (i === index ? updated : a)));
@@ -357,6 +425,7 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
       description: description.trim() || undefined,
       triggerType,
       enabled,
+      holdSeconds: triggerType === 'SCHEDULE' ? 0 : holdSeconds,
       conditions: triggerType === 'SCHEDULE' ? [] : conditions,
       actions,
       // The full list of times goes with the rule and is saved in one transaction; cancel simply drops the draft.
@@ -371,7 +440,9 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
     };
 
     try {
-      if (!currentRuleId) {
+      if (!currentRuleId && recommendation) {
+        await approveWithRule(homeId, recommendation.id, payload);
+      } else if (!currentRuleId) {
         const created = await createAutomationRule(homeId, payload);
         setCurrentRuleId(created.id);
       } else {
@@ -596,6 +667,7 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
                 triggerType={triggerType}
                 conditions={conditions.map((c) => ({
                   deviceId: c.deviceId,
+                  groupName: c.groupId !== undefined ? groups.find((g) => g.id === c.groupId)?.name ?? '' : undefined,
                   attribute: c.attribute,
                   operator: c.operator,
                   expected: c.expectedValue,
@@ -603,13 +675,14 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
                 }))}
                 actions={actions.map((a) => ({
                   deviceId: a.deviceId,
+                  groupName: a.groupId !== undefined ? groups.find((g) => g.id === a.groupId)?.name ?? '' : undefined,
                   sceneId: a.sceneId,
                   action: a.action,
                   parameters: a.parameters,
                 }))}
                 devices={devices}
                 scenes={scenes}
-                scheduleTime={draftSchedules[0]?.scheduledTime || '07:00'}
+                scheduleTime={draftSchedules[0] ? formatScheduleTime(draftSchedules[0].scheduledTime) : undefined}
                 scheduleDays={formatRepeatDays(draftSchedules[0]?.repeatDays || [])}
                 globalLogicalOperator={globalLogicalOp}
               />
@@ -620,9 +693,11 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
                   <span className="text-[11px] font-bold text-[var(--secondary)] uppercase tracking-wider block">
                     1. Thông tin quy tắc
                   </span>
-                  <span className="text-[11px] font-mono text-[var(--tertiary)]">
-                    {name.length}/40
-                  </span>
+                  {name.length >= 35 && (
+                    <span className="text-[11px] font-mono text-[var(--tertiary)]">
+                      {name.length}/40
+                    </span>
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -777,6 +852,8 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
                           condition={cond}
                           index={idx}
                           devices={devices}
+                          groups={groups}
+                          onPickGroup={() => setGroupPicker({ target: 'condition', index: idx })}
                           isExpanded={expandedCondIndex === idx}
                           onToggleExpand={() =>
                             setExpandedCondIndex((cur) => (cur === idx ? null : idx))
@@ -801,8 +878,40 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
                       className="w-full py-2.5 rounded-2xl border border-dashed border-[var(--border)] text-xs font-bold text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Icon name="plus" size={14} />
-                      <span>Thêm điều kiện cảm biến</span>
+                      <span>Thêm điều kiện</span>
                     </button>
+
+                    {/* "True for X seconds": ignore readings that only jump over the threshold for a moment. */}
+                    <div className="p-3 rounded-2xl bg-[var(--solid)] border border-[var(--border)] space-y-2">
+                      <label className="flex items-center gap-2 text-xs font-semibold text-[var(--text)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={holdSeconds > 0}
+                          onChange={(e) => {
+                            markDirty();
+                            setHoldSeconds(e.target.checked ? 60 : 0);
+                          }}
+                          className="accent-[var(--accent)]"
+                        />
+                        Chỉ chạy khi điều kiện đúng liên tục
+                      </label>
+                      {holdSeconds > 0 && (
+                        <>
+                          <DurationInput
+                            label="Đúng liên tục trong"
+                            seconds={holdSeconds}
+                            max={MAX_HOLD_SECONDS}
+                            onChange={(seconds) => {
+                              markDirty();
+                              setHoldSeconds(seconds);
+                            }}
+                          />
+                          <p className="text-[10px] text-[var(--tertiary)]">
+                            Quy tắc chạy sau {formatDuration(holdSeconds)} nếu trong lúc đó điều kiện không bị sai.
+                          </p>
+                        </>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -821,7 +930,7 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
                         }
                         caption={
                           conditions[0]?.expectedValue
-                            ? `Mã sự kiện: ${String(conditions[0].expectedValue)}`
+                            ? SYSTEM_EVENTS.find((e) => e.code === String(conditions[0].expectedValue))?.description ?? 'Sự kiện khác'
                             : 'Nhấn để chọn sự kiện kích hoạt'
                         }
                         icon="zap"
@@ -884,6 +993,7 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
                       targetId={scheduleTargetId}
                       targetKind="automation-rules"
                       onSchedulesChange={handleSchedulesChange}
+                      initialSchedules={draftSchedules}
                       draft
                     />
                   </div>
@@ -897,9 +1007,6 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
                     <span className="text-[11px] font-bold text-[var(--secondary)] uppercase tracking-wider block">
                       3. Thì làm gì (Hành động {actions.length})
                     </span>
-                    <span className="text-[10px] text-[var(--tertiary)] block">
-                      Cùng thiết bị chạy theo thứ tự từ trên xuống
-                    </span>
                   </div>
                 </div>
 
@@ -912,6 +1019,8 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
                       totalCount={actions.length}
                       devices={devices}
                       scenes={scenes}
+                      groups={groups}
+                      onPickGroup={() => setGroupPicker({ target: 'action', index: idx })}
                       isExpanded={expandedActIndex === idx}
                       onToggleExpand={() =>
                         setExpandedActIndex((cur) => (cur === idx ? null : idx))
@@ -938,6 +1047,8 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
                   <SplitButton
                     onAddDevice={handleAddDeviceAction}
                     onAddScene={handleAddSceneAction}
+                    onAddGroup={handleAddGroupAction}
+                    onAddDelay={handleAddDelayAction}
                   />
                 </div>
               </section>
@@ -949,7 +1060,7 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
 
         {/* ── Sticky Footer ── */}
         <footer className="scene-panel-footer shrink-0 p-4 border-t border-[var(--border)] bg-[var(--solid)]/80 backdrop-blur-md space-y-2">
-          {validationError && activeTab === 'setup' && (
+          {validationError && activeTab === 'setup' && !(showTemplateGrid && !currentRuleId) && (
             <p className="text-center text-xs text-amber-600 font-medium">
               {validationError}
             </p>
@@ -989,15 +1100,12 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
           <DevicePickerSheet
             devices={devices}
             filterMode={
-              devicePickerMode.target === 'condition'
-                ? 'sensors-only'
-                : devicePickerMode.target === 'eventSource'
-                ? 'all'
-                : 'actionable-only'
+              // Conditions may watch any device: a sensor reading, or a light/plug turning on or off.
+              devicePickerMode.target === 'action' ? 'actionable-only' : 'any'
             }
             title={
               devicePickerMode.target === 'condition'
-                ? 'Chọn cảm biến nguồn'
+                ? 'Chọn thiết bị nguồn'
                 : devicePickerMode.target === 'eventSource'
                 ? 'Chọn thiết bị phát sinh sự kiện'
                 : 'Chọn thiết bị điều khiển'
@@ -1049,6 +1157,26 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
               setEventPickerOpen(false);
             }}
             onClose={() => setEventPickerOpen(false)}
+          />
+        )}
+
+        {/* ── Sub-Sheet: GroupPickerSheet ── */}
+        {groupPicker && (
+          <GroupPickerSheet
+            groups={groups}
+            selectedGroupId={
+              groupPicker.target === 'condition' ? conditions[groupPicker.index]?.groupId : actions[groupPicker.index]?.groupId
+            }
+            onSelect={(group) => {
+              markDirty();
+              if (groupPicker.target === 'condition') {
+                handleUpdateCondition(groupPicker.index, { ...conditions[groupPicker.index], deviceId: undefined, groupId: group.id });
+              } else {
+                handleUpdateAction(groupPicker.index, { ...actions[groupPicker.index], deviceId: undefined, groupId: group.id });
+              }
+              setGroupPicker(null);
+            }}
+            onClose={() => setGroupPicker(null)}
           />
         )}
 

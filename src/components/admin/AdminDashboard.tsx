@@ -152,6 +152,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onLogout, 
       onClick: () => navigate('/admin/diagnostics'),
       active: false,
     },
+    {
+      id: 'maintenance',
+      icon: 'wrench' as const,
+      label: 'Bảo trì thiết bị',
+      onClick: () => navigate('/admin/maintenance'),
+      active: false,
+    },
+    {
+      id: 'contracts',
+      icon: 'briefcase' as const,
+      label: 'Hợp đồng lắp đặt',
+      onClick: () => navigate('/admin/contracts'),
+      active: false,
+    },
   ];
 
   const adminBottomNavItems = [
@@ -174,6 +188,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onLogout, 
       icon: 'activity' as const,
       label: 'Hạ tầng',
       onClick: () => navigate('/admin/diagnostics'),
+      active: false,
+    },
+    {
+      id: 'maintenance',
+      icon: 'wrench' as const,
+      label: 'Bảo trì',
+      onClick: () => navigate('/admin/maintenance'),
+      active: false,
+    },
+    {
+      id: 'contracts',
+      icon: 'briefcase' as const,
+      label: 'Hợp đồng',
+      onClick: () => navigate('/admin/contracts'),
       active: false,
     },
   ];

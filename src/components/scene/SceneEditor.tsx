@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import { HexColorPicker } from 'react-colorful';
 import type { DeviceSummary } from '../../types/automation';
 import type { SceneResponse, SceneActionType } from '../../types/scene';
@@ -13,6 +13,10 @@ import { getFigmaIconForDevice, getFigmaIconForScene, SceneHistory } from './Sce
 import { DevicePickerSheet, isDeviceControllable } from './DevicePickerSheet';
 import { SceneScheduleSection } from './SceneScheduleSection';
 import { createScene, updateScene } from '../../services/sceneApi';
+import { saveSchedule } from '../../services/scheduleApi';
+import { getRooms } from '../../services/roomApi';
+import type { RoomResponse } from '../../types/room';
+import type { Schedule } from '../../types/schedule';
 import { notify } from '../ui/notify';
 import { buildSceneTemplate, type SceneTemplateKey } from './sceneTemplates';
 
@@ -68,9 +72,9 @@ export function formatActionSummary(
   _dev?: DeviceSummary
 ): string {
   const code = act.action;
-  if (code === 'TURN_ON') return 'Bật thiết bị';
-  if (code === 'TURN_OFF') return 'Tắt thiết bị';
-  if (code === 'TOGGLE') return 'Đảo trạng thái (Bật/Tắt)';
+  if (code === 'TURN_ON') return 'Bật nguồn';
+  if (code === 'TURN_OFF') return 'Tắt nguồn';
+  if (code === 'TOGGLE') return 'Đổi bật ⇄ tắt';
   if (code === 'OPEN') return 'Mở cửa';
   if (code === 'CLOSE') return 'Đóng cửa';
   if (code === 'STOP') return 'Dừng hành trình';
@@ -128,6 +132,9 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
   const [actions, setActions] = useState<DraftSceneAction[]>(
     scene ? sceneActionsToDraft(scene.actions) : []
   );
+  // Times added before the scene exists; saved right after it is created.
+  const [pendingSchedules, setPendingSchedules] = useState<Schedule[]>([]);
+  const handleSchedulesChange = useCallback((next: Schedule[]) => setPendingSchedules(next), []);
 
   // Active tab: 'Thiết lập' | 'Lịch sử'
   const [activeTab, setActiveTab] = useState<'setup' | 'history'>('setup');
@@ -138,10 +145,22 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
   // Sub-sheets
   const [pickingDeviceForIndex, setPickingDeviceForIndex] = useState<number | null>(null);
 
+  // Rooms (with their floor) for the device picker's floor/room filter; the picker still works without them.
+  const [homeRooms, setHomeRooms] = useState<RoomResponse[]>([]);
+  useEffect(() => {
+    if (!homeId) return;
+    let alive = true;
+    getRooms(homeId).then((list) => alive && setHomeRooms(list ?? [])).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [homeId]);
+
   // Dialogs
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [stepMenuIndex, setStepMenuIndex] = useState<number | null>(null);
+  const [stepDrag, setStepDrag] = useState<{ from: number; over: number } | null>(null);
 
   // Saving states
   const [saving, setSaving] = useState(false);
@@ -188,12 +207,26 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
     }
   };
 
+  // Escape closes the editor like the rule editor (still asks first when there are unsaved changes).
+  useEffect(() => {
+    if (pickingDeviceForIndex !== null) return; // the device sheet owns Escape
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showUnsavedDialog) setShowUnsavedDialog(false); // = "Tiếp tục chỉnh sửa"
+      else if (isDirty) setShowUnsavedDialog(true);
+      else onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [showUnsavedDialog, pickingDeviceForIndex, isDirty, onClose]);
+
   // Template select handlers
   const handleSelectTemplate = (templateKey: SceneTemplateKey) => {
     const template = buildSceneTemplate(templateKey, devices);
     setName(template.name);
     setIcon(template.icon);
     setDescription(template.description);
+    setShowDescriptionInput(Boolean(template.description)); // otherwise it is saved while the editor shows "+ Thêm mô tả"
     setActions(template.actions);
     setTemplateStep(false);
   };
@@ -235,20 +268,52 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
     notify.success(`Đã nhân bản hành động #${idx + 1}`);
   };
 
-  // Move step up / down
-  const handleMoveStep = (idx: number, direction: 'up' | 'down') => {
-    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-    if (targetIdx < 0 || targetIdx >= actions.length) return;
+  // Move a step to another position (menu up/down and drag-and-drop)
+  const handleMoveStep = (from: number, to: number) => {
+    if (to < 0 || to >= actions.length || to === from) return;
 
-    setActions((prev) => {
-      const copy = [...prev];
-      const item = copy[idx];
-      copy[idx] = copy[targetIdx];
-      copy[targetIdx] = item;
+    const move = <T,>(list: T[]) => {
+      const copy = [...list];
+      const [item] = copy.splice(from, 1);
+      copy.splice(to, 0, item);
       return copy;
-    });
+    };
+    setActions(move);
+    // Expansion is keyed by index, so it has to travel with the step.
+    setExpandedSteps((prev) =>
+      Object.fromEntries(move(actions.map((_, i) => Boolean(prev[i]))).map((open, i) => [i, open])),
+    );
     setStepMenuIndex(null);
   };
+
+  // Pointer events instead of HTML5 drag-and-drop, which never fires on touch screens.
+  const stepDragHandleProps = (idx: number) => ({
+    className: 'drag-handle',
+    title: 'Kéo để đổi vị trí',
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setStepMenuIndex(null);
+      setStepDrag({ from: idx, over: idx });
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      if (!stepDrag) return;
+      const scroller = e.currentTarget.closest('.scene-editor-content');
+      if (scroller) {
+        const { top, bottom } = scroller.getBoundingClientRect();
+        if (e.clientY < top + 48) scroller.scrollBy(0, -12);
+        else if (e.clientY > bottom - 48) scroller.scrollBy(0, 12);
+      }
+      const step = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-step-index]');
+      if (step) setStepDrag({ ...stepDrag, over: Number(step.dataset.stepIndex) });
+    },
+    onPointerUp: () => {
+      if (stepDrag) handleMoveStep(stepDrag.from, stepDrag.over);
+      setStepDrag(null);
+    },
+    onPointerCancel: () => setStepDrag(null),
+  });
 
   // Delete an action step
   const handleDeleteStep = (idx: number) => {
@@ -297,6 +362,15 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
           actions: payloadActions,
         });
         notify.success(`Đã tạo kịch bản "${name}"`);
+        const created = result;
+        const failed = (await Promise.allSettled(pendingSchedules.map((s) =>
+          saveSchedule(homeId, 'scenes', created.id, {
+            scheduledTime: s.scheduledTime,
+            repeatDays: s.repeatDays,
+            active: s.active,
+          })
+        ))).filter((r) => r.status === 'rejected').length;
+        if (failed > 0) notify.error(`Không lưu được ${failed} lịch chạy · Mở kịch bản để thêm lại`);
       }
 
       onSaved(result);
@@ -327,7 +401,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
         aria-label="Đóng"
       />
 
-      <aside className="scene-editor-panel glass-g2">
+      <aside className="scene-editor-panel glass-g2" role="dialog" aria-modal="true" aria-label={scene ? `Chỉnh sửa kịch bản ${scene.name}` : 'Tạo kịch bản mới'}>
         <div className="sheet-handle" />
 
         {/* ── HEADER ── */}
@@ -380,7 +454,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
               <span className="caption">
                 {!isEdit
                   ? 'Kịch bản mới'
-                  : `${actions.length} hành động · ${enabled ? 'Đang bật' : 'Đang tắt'}`}
+                  : `${actions.length} hành động · ${enabled ? 'Đang dùng' : 'Tạm dừng'}`}
               </span>
             </div>
 
@@ -613,7 +687,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                       maxLength={30}
                       required
                     />
-                    <span className="scene-char-counter">{name.length}/30</span>
+                    {name.length >= 25 && <span className="scene-char-counter">{name.length}/30</span>}
                   </div>
                 </div>
 
@@ -640,7 +714,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                         >
                           Thu gọn mô tả
                         </button>
-                        <span>{description.length}/100</span>
+                        {description.length >= 95 && <span>{description.length}/100</span>}
                       </div>
                     </div>
                   ) : (
@@ -660,7 +734,6 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                 <div className="scene-section-title">
                   <div>
                     <strong>Hành động ({actions.length})</strong>
-                    <p>Cùng thiết bị chạy theo thứ tự từ trên xuống</p>
                   </div>
                   <button
                     type="button"
@@ -700,7 +773,19 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                       const iconName: IconName = getFigmaIconForDevice(act.action, dev?.name);
 
                       return (
-                        <div key={idx} className="timeline-step">
+                        <div
+                          key={idx}
+                          data-step-index={idx}
+                          className={`timeline-step ${
+                            stepDrag?.from === idx ? 'is-dragging' : ''
+                          } ${
+                            stepDrag && stepDrag.over === idx && stepDrag.from !== idx
+                              ? stepDrag.over < stepDrag.from
+                                ? 'drop-before'
+                                : 'drop-after'
+                              : ''
+                          }`}
+                        >
                           {/* Indicator Spine */}
                           <div className="timeline-spine">
                             <span className="timeline-badge">{idx + 1}</span>
@@ -736,7 +821,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                                   className="action-step-controls"
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                  <span className="drag-handle" title="Kéo để đổi vị trí">
+                                  <span {...stepDragHandleProps(idx)}>
                                     <Icon name="drag" size={16} />
                                   </span>
 
@@ -757,14 +842,14 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                                         <button
                                           type="button"
                                           disabled={idx === 0}
-                                          onClick={() => handleMoveStep(idx, 'up')}
+                                          onClick={() => handleMoveStep(idx, idx - 1)}
                                         >
                                           Di chuyển lên
                                         </button>
                                         <button
                                           type="button"
                                           disabled={idx === actions.length - 1}
-                                          onClick={() => handleMoveStep(idx, 'down')}
+                                          onClick={() => handleMoveStep(idx, idx + 1)}
                                         >
                                           Di chuyển xuống
                                         </button>
@@ -867,7 +952,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                                           className={`command-chip ${act.action === 'TOGGLE' ? 'active' : ''}`}
                                           onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'TOGGLE', value: '' } : a))}
                                         >
-                                          Đảo trạng thái
+                                          Đổi bật ⇄ tắt
                                         </button>
                                         <button
                                           type="button"
@@ -975,7 +1060,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                                           className={`command-chip ${act.action === 'TOGGLE' ? 'active' : ''}`}
                                           onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'TOGGLE', value: '' } : a))}
                                         >
-                                          Đảo trạng thái
+                                          Đổi bật ⇄ tắt
                                         </button>
                                         {isFan && (
                                           <button
@@ -1233,6 +1318,9 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                                   >
                                     Xóa hành động
                                   </button>
+                                  <span {...stepDragHandleProps(idx)}>
+                                    <Icon name="drag" size={16} />
+                                  </span>
                                   <button
                                     type="button"
                                     className="text-xs text-[var(--accent)] font-semibold hover:underline"
@@ -1264,6 +1352,8 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                 <SceneScheduleSection
                   homeId={homeId}
                   sceneId={scene?.id}
+                  draft={!isEdit}
+                  onSchedulesChange={isEdit ? undefined : handleSchedulesChange}
                 />
               </section>
             </>
@@ -1301,6 +1391,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
         {pickingDeviceForIndex !== null && (
           <DevicePickerSheet
             devices={devices}
+            rooms={homeRooms}
             selectedDeviceId={actions[pickingDeviceForIndex]?.deviceId}
             onSelect={(selectedDev) => {
               const idx = pickingDeviceForIndex;
@@ -1329,7 +1420,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
 
       {/* ── UNSAVED CHANGES CONFIRMATION DIALOG ── */}
       {showUnsavedDialog && (
-        <div className="delete-dialog glass-g2">
+        <div className="delete-dialog glass-g2" role="alertdialog" aria-modal="true" aria-label="Bỏ thay đổi?">
           <strong>Bỏ thay đổi?</strong>
           <p>Các thay đổi trong kịch bản chưa được lưu sẽ bị mất.</p>
           <div>

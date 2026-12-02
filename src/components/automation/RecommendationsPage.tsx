@@ -1,6 +1,7 @@
 import { confirmDialog } from '../ui/confirmDialog';
+import { displayScheduleTime } from '../scene/SceneScheduleSection';
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   generateRecommendations,
   getRecommendations,
@@ -20,8 +21,12 @@ import { actionLabels } from './ruleLabels';
 export function RecommendationsPage() {
   const { homeId = '' } = useParams();
   const navigate = useNavigate();
+  // Model metrics and retraining are for demos/debugging: shown only with ?advanced=1.
+  const [searchParams] = useSearchParams();
+  const showAdvanced = searchParams.has('advanced');
   const authUser = useAppSelector((state) => state.auth.user);
-  const userInitial = authUser?.fullName?.charAt(0) || authUser?.email?.charAt(0) || 'U';
+  // Given name (last word) like the nav rail and Scene page: "Việt Đức" → "Đ".
+  const userInitial = (authUser?.fullName?.trim().split(' ').pop() || authUser?.email || 'U').charAt(0).toUpperCase();
   const [items, setItems] = useState<Recommendation[]>([]);
   const [modelStatus, setModelStatus] = useState<MlModelStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -30,6 +35,7 @@ export function RecommendationsPage() {
   const [activeTab, setActiveTab] = useState<'pending' | 'history'>('pending');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [info, setInfo] = useState(''); // neutral outcome, e.g. no habit found yet
 
   const loadAll = async () => {
     try {
@@ -59,6 +65,7 @@ export function RecommendationsPage() {
     setWorkingId('generate');
     setError('');
     setSuccess('');
+    setInfo('');
     try {
       const to = new Date();
       const from = new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000);
@@ -67,7 +74,7 @@ export function RecommendationsPage() {
       if (created.length > 0) {
         setSuccess(`Đã tìm thấy ${created.length} thói quen mới của gia đình bạn.`);
       } else {
-        setSuccess('Chưa thấy thói quen nào lặp lại đủ thường xuyên. Cứ dùng nhà như bình thường, HESTA sẽ tự nhận ra.');
+        setInfo('Chưa thấy thói quen nào lặp lại đủ thường xuyên. Cứ dùng nhà như bình thường, HESTA sẽ tự nhận ra.');
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Chưa tìm được thói quen lúc này, bạn thử lại sau nhé.');
@@ -81,6 +88,7 @@ export function RecommendationsPage() {
     setModelLoading(true);
     setError('');
     setSuccess('');
+    setInfo('');
     try {
       const newStatus = await retrainModel(homeId);
       setModelStatus(newStatus);
@@ -98,12 +106,13 @@ export function RecommendationsPage() {
   };
 
   const resolve = async (item: Recommendation, action: 'approve' | 'reject' | 'dismiss') => {
-    if (action === 'approve' && !await confirmDialog({ title: 'Tạo quy tắc tự động?', description: `${actionText(item)} vào ${item.triggerCondition.time?.slice(0, 5) ?? 'giờ này'}.`, confirmText: 'Tạo quy tắc', variant: 'primary' })) {
+    if (action === 'approve' && !await confirmDialog({ title: 'Tạo quy tắc tự động?', description: `${actionText(item)} vào ${item.triggerCondition.time ? displayScheduleTime(item.triggerCondition.time) : 'giờ này'}.`, confirmText: 'Tạo quy tắc', variant: 'primary' })) {
       return;
     }
     setWorkingId(item.id);
     setError('');
     setSuccess('');
+    setInfo('');
     try {
       await resolveRecommendation(homeId, item.id, action);
       await refreshRecs();
@@ -126,6 +135,11 @@ export function RecommendationsPage() {
     (item) => item.status === 'PENDING' && (item.eligible === undefined || item.eligible === true)
   );
   const historyItems = items.filter((item) => item.status !== 'PENDING');
+  // Share of answered suggestions the user accepted: how useful they are in real use, beside F1 on test days.
+  const acceptance = (answered: Recommendation[]) => {
+    const accepted = answered.filter((item) => item.status === 'ACCEPTED' || item.status === 'APPROVED').length;
+    return answered.length ? `${Math.round((accepted / answered.length) * 100)}% (${accepted}/${answered.length})` : '—';
+  };
 
   const threshold = Math.round((modelStatus?.confidenceThreshold ?? 0.8) * 100);
   const isReady = modelStatus?.status === 'READY';
@@ -160,8 +174,6 @@ export function RecommendationsPage() {
         activeItem="automations"
         user={authUser ?? undefined}
         onSelectOverview={() => navigate('/home')}
-        onOpenSettings={() => {}}
-        onOpenProfile={() => {}}
       />
       <main>
         <AutomationTopBar
@@ -181,6 +193,12 @@ export function RecommendationsPage() {
           <div role="status" className="st-alert ok">
             <Icon name="check" size={18} />
             <span>{success}</span>
+          </div>
+        )}
+        {info && (
+          <div role="status" className="st-alert info">
+            <Icon name="sparkles" size={18} />
+            <span>{info}</span>
           </div>
         )}
 
@@ -210,7 +228,7 @@ export function RecommendationsPage() {
             </button>
           </div>
 
-          {/* Technical details stay available for admins/demo but collapsed by default. */}
+          {showAdvanced && (
           <details className="st-tech">
             <summary>Chi tiết kỹ thuật</summary>
             {isReady && modelStatus && (
@@ -239,6 +257,18 @@ export function RecommendationsPage() {
                 </div>
               </dl>
             )}
+            <dl className="st-metrics">
+              <div>
+                <dt>Tỉ lệ chấp nhận</dt>
+                <dd>
+                  {acceptance(historyItems)}
+                  <small>
+                    ML {acceptance(historyItems.filter((item) => item.engineType === 'ML'))} · tần suất{' '}
+                    {acceptance(historyItems.filter((item) => item.engineType !== 'ML'))}
+                  </small>
+                </dd>
+              </div>
+            </dl>
             <button
               type="button"
               className="st-btn st-btn-sm"
@@ -249,6 +279,7 @@ export function RecommendationsPage() {
               {modelLoading ? 'Đang huấn luyện…' : 'Huấn luyện lại mô hình'}
             </button>
           </details>
+          )}
         </section>
 
         <div className="st-tabs" role="tablist">
@@ -284,7 +315,7 @@ export function RecommendationsPage() {
               {pendingItems.map((item) => (
                 <article key={item.id} className="st-insight">
                   <div className="st-when">
-                    <strong>{item.triggerCondition.time?.slice(0, 5) ?? '--:--'}</strong>
+                    <strong>{item.triggerCondition.time ? displayScheduleTime(item.triggerCondition.time) : '--:--'}</strong>
                     <small>{formatRepeatDays(item.triggerCondition.repeatDays || [])}</small>
                   </div>
 
