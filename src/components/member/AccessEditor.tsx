@@ -413,8 +413,8 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
         </div>
       ) : (
         <div className="space-y-3">
-          {/* Search Bar (sticks to the top while the list scrolls) */}
-          <div className="sticky top-0 z-10 bg-[var(--solid)]">
+          {/* Search Bar */}
+          <div className="relative">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--secondary)] pointer-events-none">
               <Icon name="search" size={14} />
             </span>
@@ -436,8 +436,11 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
             )}
           </div>
 
-          {/* Rooms List */}
-          <div className="space-y-2">
+          {/* Rooms List: its own bounded scroll area so the dialog/panel never grows past the screen */}
+          <div
+            className="space-y-2 max-h-[min(46vh,420px)] overflow-y-auto overscroll-contain pr-1.5 -mr-1.5 [scrollbar-width:thin] [scrollbar-color:color-mix(in_srgb,var(--text)_22%,transparent)_transparent]"
+            aria-label="Danh sách phòng và thiết bị"
+          >
             {filteredRooms.map((room) => {
               const currentRoomLevel = roomLevels[room.id] || 'NONE';
               const isExpanded = !!expandedRooms[room.id] || !!searchQuery;
@@ -568,6 +571,12 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
                 </div>
               );
             })}
+
+            {filteredRooms.length === 0 && filteredUnassignedDevices.length === 0 && (
+              <p className="py-6 text-center text-xs text-[var(--secondary)]">
+                Không tìm thấy phòng hoặc thiết bị phù hợp
+              </p>
+            )}
 
             {/* Unassigned Devices */}
             {filteredUnassignedDevices.length > 0 && (
