@@ -32,23 +32,33 @@ export const RuleHistoryPanel: React.FC<RuleHistoryPanelProps> = ({
   const [showTests, setShowTests] = useState(false);
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
 
-  const fetchHistory = useCallback(async () => {
-    if (!homeId || !rule?.id) return;
-    setLoading(true);
+  const ruleId = rule?.id;
+  const fetchHistory = useCallback(async (silent = false) => {
+    if (!homeId || !ruleId) return;
+    if (!silent) setLoading(true);
     setError(null);
     try {
-      const data = await getAutomationExecutions(homeId, rule.id);
+      const data = await getAutomationExecutions(homeId, ruleId);
       setExecutions(data || []);
     } catch {
       setError('Không thể tải lịch sử chạy quy tắc. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
-  }, [homeId, rule?.id]);
+  }, [homeId, ruleId]);
 
   useEffect(() => {
     void fetchHistory();
   }, [fetchHistory]);
+
+  // A run with wait steps is saved as PENDING and finishes later on the server, which pushes nothing:
+  // re-read while one is open, otherwise it would show "Đang chạy" until the panel is reopened.
+  const hasPending = executions.some((exec) => exec.status === 'PENDING');
+  useEffect(() => {
+    if (!hasPending) return;
+    const timer = window.setInterval(() => void fetchHistory(true), 5000);
+    return () => window.clearInterval(timer);
+  }, [hasPending, fetchHistory]);
 
   // Filtered executions
   const filtered = useMemo(() => {
@@ -231,7 +241,7 @@ export const RuleHistoryPanel: React.FC<RuleHistoryPanelProps> = ({
           <p className="text-xs text-rose-600 font-medium">{error}</p>
           <button
             type="button"
-            onClick={fetchHistory}
+            onClick={() => void fetchHistory()}
             className="px-4 py-1.5 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
           >
             Thử lại

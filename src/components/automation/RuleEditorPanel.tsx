@@ -33,6 +33,7 @@ import { notify } from '../ui/notify';
 import { RuleHistoryPanel } from './RuleHistoryPanel';
 import { eventLabel } from './ruleLabels';
 import {
+  fitConditionToDevice,
   moveItem,
   removeAt,
   ruleToDraft,
@@ -743,23 +744,10 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
                     2. Khi nào (Kích hoạt)
                   </span>
 
-                  {/* Trigger Type Segmented Control */}
-                  {isEdit ? (
-                    <span
-                      className="text-[10px] text-[var(--tertiary)] italic"
-                      title="Không thể đổi loại kích hoạt sau khi tạo. Hãy tạo quy tắc mới."
-                    >
-                      Không thể đổi loại sau khi tạo
-                    </span>
-                  ) : null}
                 </div>
 
-                {/* Segmented Control */}
-                <div
-                  className={`grid grid-cols-3 gap-1 bg-[var(--solid)] p-1 rounded-2xl border border-[var(--border)] ${
-                    isEdit ? 'opacity-60 cursor-not-allowed' : ''
-                  }`}
-                >
+                {/* Segmented Control: switching type starts that type's conditions over (they do not carry across). */}
+                <div className="grid grid-cols-3 gap-1 bg-[var(--solid)] p-1 rounded-2xl border border-[var(--border)]">
                   {[
                     { id: 'SENSOR', label: 'Cảm biến', icon: 'activity' as IconName },
                     { id: 'EVENT', label: 'Sự kiện', icon: 'zap' as IconName },
@@ -770,30 +758,24 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
                       <button
                         key={tab.id}
                         type="button"
-                        disabled={isEdit}
+                        aria-pressed={isSelected}
                         onClick={() => {
-                          if (isEdit) return;
+                          if (isSelected) return;
                           setTriggerType(tab.id as typeof triggerType);
                           markDirty();
-                          if (tab.id === 'EVENT' && conditions.length === 0) {
-                            setConditions([
-                              {
-                                attribute: 'eventType',
-                                operator: 'EQ',
-                                expectedValue: 'MOTION_DETECTED',
-                                logicalOperator: 'AND',
-                                order: 0,
-                              },
-                            ]);
-                          } else if (tab.id === 'SCHEDULE') {
-                            setConditions([]);
-                          }
+                          setHasLegacyMixedOp(false);
+                          setConditions(
+                            tab.id === 'EVENT'
+                              ? [{ attribute: 'eventType', operator: 'EQ', expectedValue: 'EVENT', logicalOperator: 'AND', order: 0 }]
+                              : [],
+                          );
+                          setExpandedCondIndex(null);
                         }}
                         className={`py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
                           isSelected
                             ? 'bg-[var(--accent)] text-white shadow-xs'
                             : 'text-[var(--secondary)] hover:text-[var(--text)]'
-                        } ${isEdit ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                        } cursor-pointer`}
                       >
                         <Icon name={tab.icon} size={14} />
                         <span>{tab.label}</span>
@@ -1100,12 +1082,16 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
           <DevicePickerSheet
             devices={devices}
             filterMode={
-              // Conditions may watch any device: a sensor reading, or a light/plug turning on or off.
-              devicePickerMode.target === 'action' ? 'actionable-only' : 'any'
+              // "Cảm biến" rules watch sensors only; the event source may be any device.
+              devicePickerMode.target === 'action'
+                ? 'actionable-only'
+                : devicePickerMode.target === 'condition'
+                ? 'sensors-only'
+                : 'any'
             }
             title={
               devicePickerMode.target === 'condition'
-                ? 'Chọn thiết bị nguồn'
+                ? 'Chọn cảm biến'
                 : devicePickerMode.target === 'eventSource'
                 ? 'Chọn thiết bị phát sinh sự kiện'
                 : 'Chọn thiết bị điều khiển'
@@ -1114,10 +1100,8 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
               markDirty();
               if (devicePickerMode.target === 'condition' && devicePickerMode.index !== undefined) {
                 const idx = devicePickerMode.index;
-                handleUpdateCondition(idx, {
-                  ...conditions[idx],
-                  deviceId: dev.id,
-                });
+                // A new device may not report the old reading (e.g. temperature → motion sensor).
+                handleUpdateCondition(idx, fitConditionToDevice({ ...conditions[idx], deviceId: dev.id }, dev));
               } else if (devicePickerMode.target === 'action' && devicePickerMode.index !== undefined) {
                 const idx = devicePickerMode.index;
                 handleUpdateAction(idx, {

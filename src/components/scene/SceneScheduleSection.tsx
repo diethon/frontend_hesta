@@ -160,6 +160,7 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
   // Save schedule
   const handleSaveSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (overlappingSchedule) return;
     const timeString = currentFormattedTime;
     const payload: ScheduleInput = {
       scheduledTime: timeString,
@@ -394,8 +395,8 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
           </div>
 
           {overlappingSchedule && (
-            <p className="text-[10px] text-amber-600 font-medium">
-              Trùng giờ với một lịch chạy hiện có ({displayScheduleTime(overlappingSchedule.scheduledTime)}).
+            <p className="text-[10px] text-rose-600 font-medium" role="alert">
+              Trùng giờ với lịch {displayScheduleTime(overlappingSchedule.scheduledTime)} ({formatRepeatDays(overlappingSchedule.repeatDays || [])}) · Đổi giờ hoặc ngày lặp lại.
             </p>
           )}
 
@@ -409,7 +410,7 @@ export const SceneScheduleSection: React.FC<SceneScheduleSectionProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || Boolean(overlappingSchedule)}
               className="px-4 py-1.5 rounded-xl text-xs font-bold bg-[var(--accent)] text-white hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
             >
               {saving ? 'Đang lưu...' : 'Lưu lịch'}

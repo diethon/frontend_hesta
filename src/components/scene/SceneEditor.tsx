@@ -234,7 +234,9 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
   // Add a new action step (opens expanded)
   const handleAddAction = () => {
     const ctrlDevs = devices.filter(isDeviceControllable);
-    const chosenDev = ctrlDevs[0] || devices[0];
+    // Prefer a device not in the scene yet, so a new step does not start as a duplicate.
+    const usedIds = new Set(actions.map((a) => a.deviceId));
+    const chosenDev = ctrlDevs.find((d) => !usedIds.has(d.id)) || ctrlDevs[0] || devices[0];
     const newIdx = actions.length;
 
     let defaultAction = 'TURN_ON';
@@ -334,6 +336,11 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
       notify.error('Thêm ít nhất 1 hành động');
       return;
     }
+    if (primaryDisabledReason) {
+      setSaveError(primaryDisabledReason);
+      notify.error(primaryDisabledReason);
+      return;
+    }
 
     setSaving(true);
     setSaveError('');
@@ -384,12 +391,27 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
     }
   };
 
+  // Steps repeating an earlier step's device + command (the backend rejects them too).
+  const duplicateSteps = useMemo(() => {
+    const seen = new Set<string>();
+    const dupes = new Set<number>();
+    actions.forEach((a, i) => {
+      if (!a.deviceId) return;
+      const key = `${a.deviceId}|${a.action}`;
+      if (seen.has(key)) dupes.add(i);
+      seen.add(key);
+    });
+    return dupes;
+  }, [actions]);
+
   // Primary button validation reason
   const primaryDisabledReason = useMemo(() => {
     if (!name.trim()) return 'Nhập tên kịch bản';
     if (actions.length === 0) return 'Thêm ít nhất 1 hành động';
+    const [firstDupe] = duplicateSteps;
+    if (firstDupe !== undefined) return `Bước ${firstDupe + 1} trùng hành động với bước trước · Đổi thiết bị/lệnh hoặc xóa bước`;
     return null;
-  }, [name, actions]);
+  }, [name, actions, duplicateSteps]);
 
   return (
     <div className="scene-layer">
@@ -796,6 +818,11 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                           <div
                             className={`action-step-card glass-g1 ${isExpanded ? 'expanded' : ''}`}
                           >
+                            {duplicateSteps.has(idx) && (
+                              <p role="alert" className="px-3 pt-2 text-[11px] font-semibold text-rose-600">
+                                Trùng với một bước trước: cùng thiết bị, cùng lệnh
+                              </p>
+                            )}
                             {!isExpanded ? (
                               /* ── COLLAPSED VIEW ── */
                               <div

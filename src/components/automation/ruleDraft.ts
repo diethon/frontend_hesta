@@ -2,6 +2,7 @@
 // and list edits. Kept free of React so the editor component only wires state to the UI.
 import type {
   AutomationRule,
+  DeviceSummary,
   RuleActionInput,
   RuleConditionInput,
 } from '../../types/automation';
@@ -117,4 +118,51 @@ export function validateRuleDraft(
   });
   if (incomplete) return 'Chọn thiết bị, nhóm hoặc kịch bản cho hành động';
   return null;
+}
+
+// ── Condition readings per device type ──
+
+export const COMMON_ATTRIBUTES = [
+  { key: 'temperature', label: 'Nhiệt độ', unit: '°C', kind: 'number' },
+  { key: 'humidity', label: 'Độ ẩm', unit: '%', kind: 'number' },
+  { key: 'motion', label: 'Chuyển động', unit: '', kind: 'boolean' },
+  { key: 'light', label: 'Ánh sáng', unit: 'lux', kind: 'number' },
+  { key: 'smoke', label: 'Khói / gas', unit: 'ppm', kind: 'number' },
+  { key: 'flame', label: 'Lửa', unit: '', kind: 'boolean' },
+  { key: 'power', label: 'Công suất', unit: 'W', kind: 'number' },
+  { key: 'state', label: 'Trạng thái', unit: '', kind: 'boolean' },
+];
+
+export const DEFAULT_THRESHOLDS: Record<string, number> = { temperature: 28, humidity: 60, light: 100, smoke: 300, power: 100 };
+
+const POWER_SWITCH = { key: 'power', label: 'Bật / tắt', unit: '', kind: 'boolean' };
+
+const pick = (...keys: string[]) => COMMON_ATTRIBUTES.filter((a) => keys.includes(a.key));
+
+/** The readings a condition may watch on this device; keys match what the backend stores in currentState. */
+export function conditionAttributesFor(device?: DeviceSummary) {
+  if (!device) return COMMON_ATTRIBUTES;
+  const type = (device.deviceType || '').toUpperCase();
+  // Sensors first: LIGHT_SENSOR must not fall into the lamp ("LIGHT") branch below.
+  if (type.includes('TEMP') || type.includes('DHT')) return pick('temperature', 'humidity');
+  if (type.includes('MOTION') || type.includes('PIR')) return pick('motion');
+  if (type.includes('LUX') || type.includes('LIGHT_SENSOR') || type.includes('LDR')) return pick('light');
+  if (type.includes('SMOKE') || type.includes('GAS')) return pick('smoke');
+  if (type.includes('FLAME') || type.includes('FIRE')) return pick('flame');
+  // A light, fan, plug…: "when it turns on/off" (its reported power ON/OFF).
+  if (device.actionable && !device.sensor && !type.includes('SENSOR')) return [POWER_SWITCH];
+  return COMMON_ATTRIBUTES;
+}
+
+/** Keeps the condition when the new device reports its reading, else switches to the device's first reading. */
+export function fitConditionToDevice(condition: RuleConditionInput, device?: DeviceSummary): RuleConditionInput {
+  const attrs = conditionAttributesFor(device);
+  if (attrs.some((a) => a.key.toLowerCase() === condition.attribute.toLowerCase())) return condition;
+  const [first] = attrs;
+  return {
+    ...condition,
+    attribute: first.key,
+    operator: first.kind === 'boolean' ? 'EQ' : 'GT',
+    expectedValue: first.kind === 'boolean' ? true : DEFAULT_THRESHOLDS[first.key] ?? 0,
+  };
 }
