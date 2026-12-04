@@ -1082,12 +1082,16 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
           <DevicePickerSheet
             devices={devices}
             filterMode={
-              // Conditions may watch any device: a sensor reading, or a light/plug turning on or off.
-              devicePickerMode.target === 'action' ? 'actionable-only' : 'any'
+              // "Cảm biến" rules watch sensors only; the event source may be any device.
+              devicePickerMode.target === 'action'
+                ? 'actionable-only'
+                : devicePickerMode.target === 'condition'
+                ? 'sensors-only'
+                : 'any'
             }
             title={
               devicePickerMode.target === 'condition'
-                ? 'Chọn thiết bị nguồn'
+                ? 'Chọn cảm biến'
                 : devicePickerMode.target === 'eventSource'
                 ? 'Chọn thiết bị phát sinh sự kiện'
                 : 'Chọn thiết bị điều khiển'

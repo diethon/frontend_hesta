@@ -9,7 +9,7 @@ interface DevicePickerSheetProps {
   selectedDeviceId?: string;
   onSelect: (device: DeviceSummary) => void;
   onClose: () => void;
-  /** all: controllable selectable, sensors shown read-only; any: everything selectable (rule conditions). */
+  /** all: controllable selectable, sensors shown read-only; any: everything selectable; sensors-only: only sensors listed. */
   filterMode?: 'all' | 'any' | 'sensors-only' | 'actionable-only';
   title?: string;
   /** Home rooms; their `floor` adds a floor filter when the home has 2+ floors. */
@@ -69,16 +69,17 @@ export const DevicePickerSheet: React.FC<DevicePickerSheetProps> = ({
     [homeRooms]
   );
 
-  // Extract available rooms (only those on the chosen floor)
+  // Extract available rooms (only those on the chosen floor, and only rooms holding a device this picker lists)
   const rooms = useMemo(() => {
     const set = new Set<string>();
     devices.forEach((d) => {
+      if (filterMode === 'sensors-only' && isDeviceControllable(d)) return;
       if (selectedFloor !== null && floorOf(d) !== selectedFloor) return;
       const room = d.roomName || d.room || 'Khác';
       set.add(room);
     });
     return ['Tất cả', ...Array.from(set)];
-  }, [devices, selectedFloor, floorOf]);
+  }, [devices, selectedFloor, floorOf, filterMode]);
 
   // Separate controllable devices vs read-only sensors
   const { controllable, sensors } = useMemo(() => {
@@ -118,7 +119,7 @@ export const DevicePickerSheet: React.FC<DevicePickerSheetProps> = ({
   const [selectableDevices, nonSelectableDevices] = {
     all: [controllable, sensors],
     any: [[...sensors, ...controllable], []],
-    'sensors-only': [sensors, controllable],
+    'sensors-only': [sensors, []],
     'actionable-only': [controllable, []],
   }[filterMode];
   const nonSelectableTitle = isSensorsMode ? `Thiết bị khác (${controllable.length})` : `Cảm biến (${sensors.length})`;
@@ -263,7 +264,7 @@ export const DevicePickerSheet: React.FC<DevicePickerSheetProps> = ({
           ))
         ) : selectableDevices.length === 0 && nonSelectableDevices.length === 0 ? (
           <div className="p-8 text-center text-xs text-[var(--tertiary)]">
-            Không tìm thấy thiết bị nào phù hợp.
+            {filterMode === 'sensors-only' ? 'Không tìm thấy cảm biến nào phù hợp.' : 'Không tìm thấy thiết bị nào phù hợp.'}
           </div>
         ) : null}
 
