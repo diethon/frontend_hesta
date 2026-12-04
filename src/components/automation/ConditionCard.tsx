@@ -5,6 +5,7 @@ import { Icon } from '../ui/LucideIcon';
 import { PickerField } from './PickerField';
 import { StepperInput } from './StepperInput';
 import { describeCondition } from './ruleLabels';
+import { COMMON_ATTRIBUTES, DEFAULT_THRESHOLDS, conditionAttributesFor } from './ruleDraft';
 
 export interface ConditionCardProps {
   condition: RuleConditionInput & { id?: string; deviceName?: string; groupName?: string };
@@ -20,15 +21,6 @@ export interface ConditionCardProps {
   onDelete?: () => void;
   onPickDevice: () => void;
 }
-
-const COMMON_ATTRIBUTES = [
-  { key: 'temperature', label: 'Nhiệt độ', unit: '°C', kind: 'number' },
-  { key: 'humidity', label: 'Độ ẩm', unit: '%', kind: 'number' },
-  { key: 'motion', label: 'Chuyển động', unit: '', kind: 'boolean' },
-  { key: 'light', label: 'Ánh sáng', unit: 'lux', kind: 'number' },
-  { key: 'power', label: 'Công suất', unit: 'W', kind: 'number' },
-  { key: 'state', label: 'Trạng thái', unit: '', kind: 'boolean' },
-];
 
 // Only the three comparisons non-technical users need; older rules saved with GTE/LTE/NE still display via ruleLabels.
 const OPERATORS = [
@@ -83,28 +75,7 @@ export const ConditionCard: React.FC<ConditionCardProps> = ({
   const group = useMemo(() => groups.find((g) => g.id === condition.groupId), [groups, condition.groupId]);
   const groupName = group?.name || condition.groupName;
 
-  // Available attributes based on sensor type
-  const availableAttrs = useMemo(() => {
-    if (!device) return COMMON_ATTRIBUTES;
-    const type = (device.deviceType || '').toUpperCase();
-    // A light, fan, plug…: "when it turns on/off" (its reported power ON/OFF).
-    if (device.actionable && !device.sensor && !type.includes('SENSOR')) {
-      return [{ key: 'power', label: 'Bật / tắt', unit: '', kind: 'boolean' }];
-    }
-    if (type.includes('TEMP') || type.includes('DHT')) {
-      return COMMON_ATTRIBUTES.filter((a) => ['temperature', 'humidity'].includes(a.key));
-    }
-    if (type.includes('MOTION') || type.includes('PIR')) {
-      return COMMON_ATTRIBUTES.filter((a) => a.key === 'motion');
-    }
-    if (type.includes('LIGHT') || type.includes('LDR')) {
-      return COMMON_ATTRIBUTES.filter((a) => a.key === 'light');
-    }
-    if (type.includes('POWER') || type.includes('ENERGY') || type.includes('SOCKET')) {
-      return COMMON_ATTRIBUTES.filter((a) => ['power', 'state'].includes(a.key));
-    }
-    return COMMON_ATTRIBUTES;
-  }, [device]);
+  const availableAttrs = useMemo(() => conditionAttributesFor(device), [device]);
 
   // Current attribute descriptor
   const currentAttr = useMemo(
@@ -301,7 +272,7 @@ export const ConditionCard: React.FC<ConditionCardProps> = ({
                       if (attr.kind === 'boolean') {
                         nextExpected = true;
                       } else if (attr.kind === 'number' && typeof nextExpected !== 'number') {
-                        nextExpected = attr.key === 'temperature' ? 28 : attr.key === 'humidity' ? 60 : 100;
+                        nextExpected = DEFAULT_THRESHOLDS[attr.key] ?? 0;
                       }
                       onChange({
                         ...condition,
@@ -380,8 +351,8 @@ export const ConditionCard: React.FC<ConditionCardProps> = ({
             {isBooleanCondition ? (
               <div className="grid grid-cols-2 gap-2 bg-[var(--solid)] p-1 rounded-2xl border border-[var(--border)]">
                 {[
-                  { value: true, label: condition.attribute === 'motion' ? 'Có chuyển động' : 'Bật (ON)' },
-                  { value: false, label: condition.attribute === 'motion' ? 'Không có' : 'Tắt (OFF)' },
+                  { value: true, label: condition.attribute === 'motion' ? 'Có chuyển động' : condition.attribute === 'flame' ? 'Phát hiện lửa' : 'Bật (ON)' },
+                  { value: false, label: condition.attribute === 'motion' || condition.attribute === 'flame' ? 'Không có' : 'Tắt (OFF)' },
                 ].map((item) => {
                   const isChecked = condition.expectedValue === item.value || String(condition.expectedValue) === String(item.value);
                   return (
