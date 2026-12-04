@@ -8,7 +8,7 @@ const source = readFileSync(new URL('../src/components/automation/ruleDraft.ts',
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
 const module = { exports: {} };
 new Function('module', 'exports', outputText)(module, module.exports);
-const { validateRuleDraft } = module.exports;
+const { validateRuleDraft, conditionAttributesFor, fitConditionToDevice } = module.exports;
 
 const turnOn = [{ deviceId: 'd1', action: 'TURN_ON', parameters: {}, order: 0 }];
 
@@ -49,4 +49,24 @@ test('durations read the same as on the app', () => {
   assert.equal(autoOffVerb('TURN_ON'), 'Tự tắt');
   assert.equal(autoOffVerb('OPEN'), 'Tự đóng');
   assert.equal(autoOffVerb('TURN_OFF'), null);
+});
+
+test('condition readings follow the real sensor type', () => {
+  const keys = (deviceType, extra = {}) => conditionAttributesFor({ deviceType, ...extra }).map((a) => a.key);
+  assert.deepEqual(keys('TEMP_HUMID_SENSOR', { sensor: true }), ['temperature', 'humidity']);
+  assert.deepEqual(keys('MOTION_SENSOR', { sensor: true }), ['motion']);
+  assert.deepEqual(keys('LUX_SENSOR', { sensor: true }), ['light']);
+  assert.deepEqual(keys('LIGHT_SENSOR', { sensor: true }), ['light']);
+  assert.deepEqual(keys('SMOKE_SENSOR', { sensor: true }), ['smoke']);
+  assert.deepEqual(keys('FLAME_SENSOR', { sensor: true }), ['flame']);
+  assert.deepEqual(keys('LIGHT', { actionable: true }), ['power']);
+});
+
+test('picking another device resets a reading it does not report', () => {
+  const temp = { deviceId: 's1', attribute: 'temperature', operator: 'GT', expectedValue: 30, logicalOperator: 'AND', order: 0 };
+  assert.equal(fitConditionToDevice(temp, { deviceType: 'TEMP_HUMID_SENSOR', sensor: true }), temp);
+  const motion = fitConditionToDevice(temp, { deviceType: 'MOTION_SENSOR', sensor: true });
+  assert.deepEqual([motion.attribute, motion.operator, motion.expectedValue], ['motion', 'EQ', true]);
+  const smoke = fitConditionToDevice(temp, { deviceType: 'SMOKE_SENSOR', sensor: true });
+  assert.deepEqual([smoke.attribute, smoke.operator, smoke.expectedValue], ['smoke', 'GT', 300]);
 });
