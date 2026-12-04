@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   getMemberAccess,
   getHomeRooms,
@@ -8,6 +8,7 @@ import {
   type MemberDeviceAccessDto,
   type UpdateMemberAccessPayload,
 } from '../../services/homeApi';
+import { getDevicesByHome } from '../../services/deviceApi';
 import { getErrorMessage } from '../../utils/errors';
 import { notify } from '../ui/notify';
 import { Icon } from '../home/HomeIcons';
@@ -48,6 +49,7 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Baselines for dirty checking and reduction confirmation
   const [initialScope, setInitialScope] = useState<AccessScope>(initialData?.scope ?? 'ALL');
@@ -85,11 +87,30 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
           if (active) setLoading(false);
         });
     } else if (homeId) {
-      // Invitation mode: fetch rooms and prepare empty scope
-      getHomeRooms(homeId)
-        .then((roomsData) => {
+      // Invitation mode: fetch rooms + devices and prepare default scope
+      setLoading(true);
+      Promise.all([
+        getHomeRooms(homeId),
+        getDevicesByHome(homeId).catch(() => []),
+      ])
+        .then(([roomsData, homeDevices]) => {
           if (!active) return;
           setRooms(roomsData);
+          const deviceList: MemberDeviceAccessDto[] = homeDevices
+            .filter((d) => d.status !== 'UNCLAIMED')
+            .map((d) => ({
+              deviceId: d.id,
+              deviceName: d.name,
+              roomId: d.roomId,
+              roomName: d.roomName,
+            }));
+          setDevices(deviceList);
+          const inherit: Record<string, AccessLevel | 'INHERIT'> = {};
+          deviceList.forEach((d) => {
+            if (d.roomId) inherit[d.deviceId] = 'INHERIT';
+          });
+          setDeviceOverrides(inherit);
+          setInitialDeviceOverrides(inherit);
           const initialLevels: Record<string, AccessLevel> = {};
           roomsData.forEach((r) => {
             initialLevels[r.id] = 'CONTROL';
@@ -97,13 +118,18 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
           setRoomLevels(initialLevels);
           setInitialRoomLevels(initialLevels);
         })
-        .catch(() => {});
+        .catch((err: unknown) => {
+          if (active) setError(getErrorMessage(err, 'Không thể tải danh sách phòng'));
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
     }
 
     return () => {
       active = false;
     };
-  }, [homeId, targetUserId, initialData]);
+  }, [homeId, targetUserId, initialData, reloadKey]);
 
   const applyLoadedData = (data: MemberAccessDetailResponse) => {
     setScope(data.scope);
@@ -184,10 +210,16 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
     };
   }, [scope, version, roomLevels, deviceOverrides]);
 
-  // Notify parent on change
+  // Notify parent on change. The callback is kept in a ref so an inline
+  // `onChange` (new identity every parent render) cannot re-trigger this
+  // effect and loop forever (parent setState -> rerender -> new onChange).
+  const onChangeRef = useRef(onChange);
   useEffect(() => {
-    onChange?.(currentPayload);
-  }, [currentPayload, onChange]);
+    onChangeRef.current = onChange;
+  }, [onChange]);
+  useEffect(() => {
+    onChangeRef.current?.(currentPayload);
+  }, [currentPayload]);
 
   // Check dirty state
   const isDirty = useMemo(() => {
@@ -331,13 +363,8 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
         <button
           type="button"
           onClick={() => {
-            if (targetUserId && homeId) {
-              setLoading(true);
-              getMemberAccess(homeId, targetUserId)
-                .then(applyLoadedData)
-                .catch((err) => setError(getErrorMessage(err, 'Lỗi kết nối')))
-                .finally(() => setLoading(false));
-            }
+            setError(null);
+            setReloadKey((k) => k + 1);
           }}
           className="px-3 py-1 text-xs font-semibold rounded-lg bg-rose-500/15 hover:bg-rose-500/25 transition-colors cursor-pointer"
         >
@@ -378,7 +405,7 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
       </div>
 
       {scope === 'ALL' ? (
-        <div className="p-4 rounded-2xl glass-g1 border border-[var(--border)] text-xs text-[var(--secondary)] leading-relaxed space-y-1.5">
+        <div className="p-4 rounded-2xl bg-[var(--muted)] border border-[color-mix(in_srgb,var(--text)_9%,transparent)] text-xs text-[var(--secondary)] leading-relaxed space-y-1.5">
           <p className="font-medium text-[var(--text)]">Toàn quyền truy cập</p>
           <p>
             Thành viên có quyền xem trạng thái và điều khiển toàn bộ thiết bị trong nhà, chạy các kịch bản và theo dõi năng lượng.
@@ -386,8 +413,8 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
         </div>
       ) : (
         <div className="space-y-3">
-          {/* Search Bar */}
-          <div className="relative">
+          {/* Search Bar (sticks to the top while the list scrolls) */}
+          <div className="sticky top-0 z-10 bg-[var(--solid)]">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--secondary)] pointer-events-none">
               <Icon name="search" size={14} />
             </span>
@@ -396,7 +423,7 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Tìm kiếm phòng hoặc thiết bị…"
-              className="w-full h-10 pl-9 pr-3 rounded-xl bg-[var(--solid)] border border-[var(--border)] text-xs text-[var(--text)] placeholder:text-[var(--secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+              className="w-full h-10 pl-9 pr-3 rounded-xl bg-[var(--muted)] border border-[color-mix(in_srgb,var(--text)_9%,transparent)] text-xs text-[var(--text)] placeholder:text-[var(--secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
             />
             {searchQuery && (
               <button
@@ -410,7 +437,7 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
           </div>
 
           {/* Rooms List */}
-          <div className="space-y-3">
+          <div className="space-y-2">
             {filteredRooms.map((room) => {
               const currentRoomLevel = roomLevels[room.id] || 'NONE';
               const isExpanded = !!expandedRooms[room.id] || !!searchQuery;
@@ -419,52 +446,39 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
               return (
                 <div
                   key={room.id}
-                  className="rounded-2xl border border-[var(--border)] bg-[var(--solid)] shadow-xs overflow-hidden transition-all"
+                  className="rounded-xl border border-[color-mix(in_srgb,var(--text)_9%,transparent)] bg-[var(--muted)]/60 overflow-hidden transition-all"
                 >
-                  {/* Room Header & Controls */}
-                  <div className="p-3.5 space-y-2.5">
-                    {/* Line 1: Chevron + Full Room Name + Count Badge + Quick Status */}
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => toggleRoomExpand(room.id)}
-                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
-                      >
-                        <span
-                          className={`w-6 h-6 rounded-lg bg-[var(--muted)] flex items-center justify-center text-[var(--secondary)] transition-transform duration-200 shrink-0 group-hover:text-[var(--accent)] ${
-                            isExpanded ? 'rotate-90' : ''
-                          }`}
-                        >
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <strong className="text-sm font-semibold text-[var(--text)] group-hover:text-[var(--accent)] transition-colors break-words">
-                              {room.name}
-                            </strong>
-                            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--muted)] text-[var(--secondary)] border border-[var(--border)] shrink-0">
-                              {roomDevices.length} thiết bị
-                            </span>
-                          </div>
-                        </div>
-                      </button>
-
-                      {/* Current Room Access Level Badge */}
+                  {/* Room Header & Controls: one compact row (wraps on narrow screens) */}
+                  <div className="px-3 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleRoomExpand(room.id)}
+                      disabled={roomDevices.length === 0}
+                      aria-expanded={isExpanded}
+                      className="flex items-center gap-2 min-w-[140px] flex-1 text-left cursor-pointer group disabled:cursor-default"
+                    >
                       <span
-                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 border ${
-                          currentRoomLevel === 'CONTROL'
-                            ? 'bg-blue-500/10 text-blue-600 border-blue-500/20'
-                            : currentRoomLevel === 'VIEW'
-                            ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
-                            : 'bg-slate-500/10 text-slate-500 border-slate-500/20'
-                        }`}
+                        className={`w-6 h-6 rounded-lg bg-[var(--muted)] flex items-center justify-center text-[var(--secondary)] transition-transform duration-200 shrink-0 group-hover:text-[var(--accent)] ${
+                          isExpanded ? 'rotate-90' : ''
+                        } ${roomDevices.length === 0 ? 'opacity-40' : ''}`}
                       >
-                        {currentRoomLevel === 'CONTROL' ? 'Điều khiển' : currentRoomLevel === 'VIEW' ? 'Chỉ xem' : 'Không'}
+                        <ChevronRight className="w-3.5 h-3.5" />
                       </span>
-                    </div>
+                      <span className="min-w-0">
+                        <strong className="block text-[13px] font-semibold text-[var(--text)] group-hover:text-[var(--accent)] transition-colors truncate">
+                          {room.name}
+                        </strong>
+                        <span className="block text-[11px] text-[var(--secondary)]">
+                          {roomDevices.length} thiết bị
+                        </span>
+                      </span>
+                    </button>
 
-                    {/* Line 2: Full-Width 3-Column Segmented Control */}
-                    <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[var(--muted)] border border-[var(--border)]">
+                    <div
+                      role="radiogroup"
+                      aria-label={`Quyền phòng ${room.name}`}
+                      className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--solid)] border border-[color-mix(in_srgb,var(--text)_9%,transparent)] w-full sm:w-[228px] shrink-0"
+                    >
                       {(['NONE', 'VIEW', 'CONTROL'] as AccessLevel[]).map((lvl) => {
                         const isSelected = currentRoomLevel === lvl;
                         const label = lvl === 'NONE' ? 'Không' : lvl === 'VIEW' ? 'Chỉ xem' : 'Điều khiển';
@@ -472,14 +486,20 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
                           <button
                             key={lvl}
                             type="button"
+                            role="radio"
+                            aria-checked={isSelected}
                             onClick={() => handleRoomLevelChange(room.id, lvl)}
-                            className={`h-8 px-1 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center justify-center whitespace-nowrap ${
+                            className={`h-7 px-1 rounded-md text-[11px] font-medium transition-all cursor-pointer flex items-center justify-center whitespace-nowrap ${
                               isSelected
-                                ? 'bg-[var(--solid)] text-[var(--accent)] font-semibold shadow-xs border border-[var(--border)]'
-                                : 'text-[var(--secondary)] hover:text-[var(--text)] hover:bg-[var(--solid)]/40'
+                                ? lvl === 'NONE'
+                                  ? 'bg-slate-500/10 text-[var(--secondary)] font-semibold'
+                                  : lvl === 'VIEW'
+                                  ? 'bg-emerald-500/10 text-emerald-600 font-semibold'
+                                  : 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                                : 'text-[var(--secondary)] hover:text-[var(--text)]'
                             }`}
                           >
-                            <span>{label}</span>
+                            {label}
                           </button>
                         );
                       })}
@@ -488,7 +508,7 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
 
                   {/* Devices in Room */}
                   {isExpanded && roomDevices.length > 0 && (
-                    <div className="border-t border-[var(--border)] bg-[var(--muted)]/30 p-3 space-y-2.5">
+                    <div className="border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3 pb-3 pt-2 space-y-1.5">
                       <div className="text-[11px] font-medium text-[var(--secondary)] flex items-center justify-between px-1">
                         <span>Thiết bị trong phòng</span>
                         <span>{roomDevices.length} thiết bị</span>
@@ -502,10 +522,10 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
                         return (
                           <div
                             key={dev.deviceId}
-                            className="p-3 rounded-xl bg-[var(--solid)] border border-[var(--border)] shadow-xs space-y-2"
+                            className="px-3 py-2 rounded-lg bg-[var(--solid)] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] flex flex-wrap items-center gap-x-3 gap-y-1.5"
                           >
-                            {/* Device Header: Name + Badge */}
-                            <div className="flex items-start justify-between gap-2">
+                            {/* Device: name + effective level, controls on the same row */}
+                            <div className="flex items-start justify-between gap-2 min-w-[150px] flex-1">
                               <div className="min-w-0 flex-1">
                                 <span className="text-xs font-semibold text-[var(--text)] block break-words">
                                   {dev.deviceName || 'Thiết bị'}
@@ -516,21 +536,10 @@ export const AccessEditor: React.FC<AccessEditorProps> = ({
                                     : `Ghi đè riêng: ${effectiveLabel}`}
                                 </span>
                               </div>
-                              <span
-                                className={`text-[10px] font-semibold px-2 py-0.5 rounded shrink-0 border ${
-                                  effective === 'CONTROL'
-                                    ? 'bg-blue-500/10 text-blue-600 border-blue-500/20'
-                                    : effective === 'VIEW'
-                                    ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
-                                    : 'bg-slate-500/10 text-slate-500 border-slate-500/20'
-                                }`}
-                              >
-                                {effectiveLabel}
-                              </span>
                             </div>
 
                             {/* Device Controls: 4 Full-Width Columns */}
-                            <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-[var(--muted)] border border-[var(--border)]">
+                            <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-[var(--muted)] w-full sm:w-[280px] shrink-0">
                               {(['INHERIT', 'NONE', 'VIEW', 'CONTROL'] as const).map((opt) => {
                                 const isSelected = override === opt;
                                 const label =
