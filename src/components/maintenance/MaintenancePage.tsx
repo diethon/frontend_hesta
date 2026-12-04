@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
-import { Bot, CalendarClock, Mail, MailX, Plus, RefreshCw, Search, Wrench } from 'lucide-react';
+import { Bot, CalendarClock, Plus, RefreshCw, Search, Wrench } from 'lucide-react';
 import {
-  getMaintenanceEmailPreference,
   listMaintenanceTickets,
-  updateMaintenanceEmailPreference,
 } from '../../services/maintenanceApi';
 import type { MaintenanceStatus, MaintenanceTicketSummary } from '../../types/maintenance';
 import { useAppSelector } from '../../store/hooks';
 import { getErrorMessage } from '../../utils/errors';
-import { notify } from '../ui/notify';
 import { DashboardNavRail } from '../home/DashboardNavRail';
 import { DashboardBottomNav } from '../home/DashboardBottomNav';
 import { CreateMaintenanceModal } from './CreateMaintenanceModal';
@@ -39,31 +36,6 @@ export function MaintenancePage() {
   const [loadedKey, setLoadedKey] = useState('');
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
-  const [emailEnabled, setEmailEnabled] = useState<boolean | null>(null);
-  const [emailBusy, setEmailBusy] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    getMaintenanceEmailPreference()
-      .then((res) => { if (active) setEmailEnabled(res.maintenanceEmailEnabled); })
-      .catch(() => { /* ignore if unavailable */ });
-    return () => { active = false; };
-  }, []);
-
-  const toggleEmailPreference = async () => {
-    if (emailEnabled == null || emailBusy) return;
-    setEmailBusy(true);
-    try {
-      const next = !emailEnabled;
-      const res = await updateMaintenanceEmailPreference(next);
-      setEmailEnabled(res.maintenanceEmailEnabled);
-      notify.success(res.maintenanceEmailEnabled ? 'Đã bật nhận email thông báo bảo trì' : 'Đã tắt nhận email thông báo bảo trì');
-    } catch (caught) {
-      notify.error(getErrorMessage(caught, 'Không cập nhật được cài đặt email.'));
-    } finally {
-      setEmailBusy(false);
-    }
-  };
 
   // ?create=1&deviceId=…&anomalyId=… opens the form pre-filled; ?assistant=1&deviceId=… opens the diagnostic assistant.
   const creating = params.get('create') === '1';
@@ -112,19 +84,7 @@ export function MaintenancePage() {
             <p className="text-sm text-muted">Báo hỏng thiết bị, chọn giờ rảnh, theo dõi lịch hẹn, duyệt báo giá và xem lịch sử sửa chữa.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {emailEnabled != null && (
-              <button
-                type="button"
-                className={btnGhost}
-                disabled={emailBusy}
-                onClick={() => void toggleEmailPreference()}
-                title={emailEnabled ? 'Đang bật nhận email cập nhật bảo trì — bấm để tắt' : 'Đang tắt nhận email cập nhật bảo trì — bấm để bật'}
-              >
-                {emailEnabled ? <Mail className="w-4 h-4 text-primary" /> : <MailX className="w-4 h-4 text-muted" />}
-                {emailEnabled ? 'Email bảo trì: Bật' : 'Email bảo trì: Tắt'}
-              </button>
-            )}
-            <button type="button" className={btnGhost} onClick={() => setParams({ assistant: '1' })}>
+            <button type="button" className={`${btnGhost} !font-bold border-primary/50 text-primary-hover`} onClick={() => setParams({ assistant: '1' })}>
               <Bot className="w-4 h-4 text-primary" /> Hỏi trợ lý chẩn đoán
             </button>
             <button type="button" className={btnPrimary} onClick={() => setParams({ create: '1' })}>

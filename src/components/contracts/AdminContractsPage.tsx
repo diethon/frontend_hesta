@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   Building2,
@@ -25,11 +25,15 @@ import type {
   ContractSummary,
   HandoverDeviceInput,
   ProposalItemInput,
+  HandoverOwnerMode,
 } from '../../types/contract';
 import {
   addAdminContractComment,
   cancelAdminContract,
   confirmAdminDeposit,
+  recordAdminOfflineSigning,
+  attachAdminOfflineSignature,
+  type DepositPaymentMethod,
   getAdminContract,
   getAdminContractStats,
   getAdminProvisionOptions,
@@ -40,8 +44,6 @@ import {
   startAdminInstallation,
   updateAdminContractSurvey,
 } from '../../services/contractApi';
-import { SurveyProfileCard } from './SurveyProfileCard';
-import type { SurveyChecklistItem, SurveyFlags } from '../../types/contract';
 import { DashboardNavRail } from '../home/DashboardNavRail';
 import { DashboardBottomNav } from '../home/DashboardBottomNav';
 import { NotificationBell } from '../notification/NotificationBell';
@@ -50,12 +52,18 @@ import { ProfileModal } from '../profile/ProfileModal';
 import { notify } from '../ui/notify';
 import { getErrorMessage } from '../../utils/errors';
 import { ContractDocumentView } from './ContractDocumentView';
+import { SignaturePad } from './SignaturePad';
 import {
+  BUILDING_CONDITION_LABELS,
   CONTRACT_EVENT_LABELS,
   CONTRACT_STATUS_META,
   formatDateTime,
   formatVnd,
   HOME_TYPE_LABELS,
+  OFFLINE_SIGNATURE_MARKER,
+  PACKAGE_LABELS,
+  PAYMENT_METHOD_LABELS,
+  TIMELINE_LABELS,
   toLocalDateTimeInputValue,
 } from './contractFormat';
 
@@ -65,7 +73,21 @@ interface AdminContractsPageProps {
   onProfileUpdate: (user: UserResponse) => void;
 }
 
-type AdminTab = 'survey' | 'compose' | 'operations' | 'preview';
+type AdminTab = 'compose' | 'operations' | 'preview';
+
+// Gợi ý thiết bị khởi tạo cho bản thảo hợp đồng theo gói khách chọn trên landing (Admin vẫn chỉnh tự do).
+const DEVICE_GROUP_CATALOG_KEYS: Record<string, string[]> = {
+  SMART_SWITCH: ['HESTA-SW-01', 'LIGHT', 'SWITCH'],
+  CAMERA_AI: ['HESTA-CAM-01', 'CAMERA_AI', 'CAMERA'],
+  SENSORS: ['HESTA-PIR-01', 'HESTA-TH-01', 'MOTION_SENSOR', 'TEMP_HUMID_SENSOR'],
+  GATE_MOTOR: ['HESTA-GATE-01', 'GATE_MOTOR', 'GATE'],
+  LIGHTING_RGB: ['HESTA-RGB-01', 'LED_RGB'],
+  AC_AI_HUB: ['HESTA-AC-01', 'AC_REMOTE'],
+};
+const PACKAGE_DEVICE_GROUPS: Record<string, string[]> = {
+  STARTER_HOME: ['SMART_SWITCH', 'SENSORS', 'LIGHTING_RGB', 'AC_AI_HUB'],
+  SAFETY_EDGE_AI: ['SMART_SWITCH', 'CAMERA_AI', 'SENSORS', 'GATE_MOTOR', 'AC_AI_HUB'],
+};
 
 const FILTER_OPTIONS: { value: string; label: string }[] = [
   { value: 'ALL', label: 'Tất cả' },
@@ -99,7 +121,7 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
 
   const [detail, setDetail] = useState<ContractDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<AdminTab>('survey');
+  const [activeTab, setActiveTab] = useState<AdminTab>('compose');
   const [submitting, setSubmitting] = useState(false);
 
   // Proposal composer form state
@@ -133,6 +155,20 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
   const [verifyRefCode, setVerifyRefCode] = useState('');
   const [verifyNote, setVerifyNote] = useState('');
   const [rejectReason, setRejectReason] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<DepositPaymentMethod>('BANK_TRANSFER');
+  // Ghi nhận khách ký hợp đồng giấy trực tiếp
+  const [offlineSignerName, setOfflineSignerName] = useState('');
+  const [offlineDepositReceived, setOfflineDepositReceived] = useState(true);
+  const [offlineDepositAmount, setOfflineDepositAmount] = useState<number>(0);
+  const [offlinePaymentMethod, setOfflinePaymentMethod] = useState<DepositPaymentMethod>('CASH');
+  const [offlineNote, setOfflineNote] = useState('');
+  const [offlineSignature, setOfflineSignature] = useState('');
+  const prefilledForRef = useRef<string | null>(null);
+  // Chủ nhà nhận bàn giao (khách ký giấy thường chưa có tài khoản)
+  const [ownerMode, setOwnerMode] = useState<HandoverOwnerMode>('CONTRACT_CUSTOMER');
+  const [ownerEmail, setOwnerEmail] = useState('');
+  const [ownerFullName, setOwnerFullName] = useState('');
+  const [ownerPassword, setOwnerPassword] = useState('');
 
   // Handover (Turnkey Direct Provisioning) state
   const [handoverMode, setHandoverMode] = useState<'CREATE_NEW_HOME' | 'LINK_EXISTING_HOME'>('CREATE_NEW_HOME');
@@ -204,6 +240,17 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
     setVerifyRefCode(c.depositReferenceCode || '');
     setVerifyNote('');
     setRejectReason('');
+    setPaymentMethod('BANK_TRANSFER');
+    setOfflineSignerName(c.customerName || '');
+    setOfflineDepositReceived(true);
+    setOfflineDepositAmount(Number(c.depositAmount || 0));
+    setOfflinePaymentMethod('CASH');
+    setOfflineNote('');
+    setOfflineSignature('');
+    setOwnerMode(c.userId ? 'CONTRACT_CUSTOMER' : 'NEW_ACCOUNT');
+    setOwnerEmail(c.customerEmail || '');
+    setOwnerFullName(c.customerName || '');
+    setOwnerPassword('');
 
     setHandoverHomeName(c.homeName || `Nhà của ${c.customerName}`);
     setHandoverHomeAddress(c.installAddress);
@@ -228,9 +275,7 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
     setHandoverDevices(expanded);
 
     // Choose smart default tab based on status
-    if (['SUBMITTED', 'SURVEYING'].includes(c.status)) {
-      setActiveTab('survey');
-    } else if (['QUOTED', 'REVISION_REQUESTED'].includes(c.status)) {
+    if (['SUBMITTED', 'SURVEYING', 'QUOTED', 'REVISION_REQUESTED'].includes(c.status)) {
       setActiveTab('compose');
     } else if (['AWAITING_DEPOSIT', 'DEPOSIT_SUBMITTED', 'DEPOSIT_CONFIRMED', 'INSTALLING'].includes(c.status)) {
       setActiveTab('operations');
@@ -370,70 +415,70 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
     ]);
   };
 
-  const handleSaveSurvey = async (payload: {
-    surveyChecklist: SurveyChecklistItem[];
-    surveyFlags: SurveyFlags;
-    surveyNotes: string;
-  }) => {
+  // Admin đánh dấu đã gọi điện / hẹn khảo sát để khách thấy tiến độ (SUBMITTED -> SURVEYING)
+  const handleMarkContacted = async () => {
     if (!detail) return;
     setSubmitting(true);
     try {
       const updated = await updateAdminContractSurvey(detail.id, {
-        surveyChecklist: payload.surveyChecklist,
-        surveyFlags: payload.surveyFlags,
-        surveyNotes: payload.surveyNotes,
+        surveyNotes: detail.surveyNotes || 'Đã liên hệ khách hàng, đang tư vấn / hẹn khảo sát.',
       });
       setDetail(updated);
-      notify.success('Đã lưu hồ sơ khảo sát kỹ thuật', '');
+      notify.success('Đã chuyển sang Đang tư vấn / khảo sát', '');
       void loadList();
     } catch (err) {
-      notify.error(getErrorMessage(err, 'Không lưu được hồ sơ khảo sát'), '');
+      notify.error(getErrorMessage(err, 'Không cập nhật được trạng thái'), '');
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Auto-suggest draft quotation items from customer's surveyed needs when Admin clicks "Lập phương án & Báo giá"
-  const handlePromoteSurveyToProposal = () => {
-    if (!detail) return;
-    if (items.length === 0 && detail.requestedDevices?.length > 0 && options?.catalogs?.length) {
-      const catMap: Record<string, string[]> = {
-        SMART_SWITCH: ['HESTA-SW-01', 'LIGHT', 'SWITCH'],
-        CAMERA_AI: ['HESTA-CAM-01', 'CAMERA_AI', 'CAMERA'],
-        SENSORS: ['HESTA-PIR-01', 'HESTA-TH-01', 'MOTION_SENSOR', 'TEMP_HUMID_SENSOR'],
-        GATE_MOTOR: ['HESTA-GATE-01', 'GATE_MOTOR', 'GATE'],
-        LIGHTING_RGB: ['HESTA-RGB-01', 'LED_RGB'],
-        AC_AI_HUB: ['HESTA-AC-01', 'AC_REMOTE'],
-      };
-      const suggested: ProposalItemInput[] = [];
-      for (const need of detail.requestedDevices) {
-        const keys = catMap[need.category] || [];
-        const matched = options.catalogs.find(
-          (c) => keys.includes(c.modelCode.toUpperCase()) || keys.includes(c.deviceType.toUpperCase())
-        );
-        if (matched) {
-          const parsedNum = parseInt((need.estimatedQuantity || '').replace(/[^0-9]/g, ''), 10);
-          const qty = Number.isFinite(parsedNum) && parsedNum > 0 ? Math.min(parsedNum, 20) : 1;
-          suggested.push({
-            catalogId: matched.id,
-            deviceName: matched.name,
-            modelCode: matched.modelCode,
-            deviceType: matched.deviceType,
-            roomLabel: need.locations && need.locations.length > 0 ? need.locations[0] : 'Phòng khách',
-            quantity: qty,
-            unitPrice: Number(matched.unitPrice || 0),
-            warrantyMonths: matched.warrantyMonths || 12,
-          });
-        }
-      }
-      if (suggested.length > 0) {
-        setItems(suggested);
-        if (installationFee === 0) setInstallationFee(1500000);
-        notify.info(`Đã gợi ý ${suggested.length} hạng mục từ phiếu khảo sát — hãy kiểm tra lại số lượng & đơn giá trước khi gửi báo giá.`);
-      }
+  // Lần đầu mở hồ sơ chưa có bản thảo: điền sẵn thiết bị theo gói khách chọn (hoặc phiếu nhu cầu cũ).
+  useEffect(() => {
+    if (!detail || !options?.catalogs?.length) return;
+    if (!['SUBMITTED', 'SURVEYING'].includes(detail.status) || detail.items.length > 0) return;
+    if (prefilledForRef.current === detail.id) return;
+    prefilledForRef.current = detail.id;
+
+    const legacyNeeds = detail.requestedDevices ?? [];
+    const groups: { category: string; quantity: number; room: string }[] =
+      legacyNeeds.length > 0
+        ? legacyNeeds.map((need) => {
+            const n = parseInt((need.estimatedQuantity || '').replace(/[^0-9]/g, ''), 10);
+            return {
+              category: need.category,
+              quantity: Number.isFinite(n) && n > 0 ? Math.min(n, 20) : 1,
+              room: need.locations && need.locations.length > 0 ? need.locations[0] : 'Phòng khách',
+            };
+          })
+        : (PACKAGE_DEVICE_GROUPS[detail.packageCode || ''] || []).map((category) => ({
+            category,
+            quantity: 1,
+            room: 'Phòng khách',
+          }));
+
+    const suggested: ProposalItemInput[] = [];
+    for (const g of groups) {
+      const keys = DEVICE_GROUP_CATALOG_KEYS[g.category] || [];
+      const matched = options.catalogs.find(
+        (c) => keys.includes(c.modelCode.toUpperCase()) || keys.includes(c.deviceType.toUpperCase())
+      );
+      if (!matched) continue;
+      suggested.push({
+        catalogId: matched.id,
+        deviceName: matched.name,
+        modelCode: matched.modelCode,
+        deviceType: matched.deviceType,
+        roomLabel: g.room,
+        quantity: g.quantity,
+        unitPrice: Number(matched.unitPrice || 0),
+        warrantyMonths: matched.warrantyMonths || 12,
+      });
     }
-    setActiveTab('compose');
-  };
+    if (suggested.length > 0) {
+      setItems(suggested);
+    }
+  }, [detail, options]);
 
   const handleSaveProposal = async () => {
     if (!detail) return;
@@ -499,6 +544,7 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
         verifiedAmount,
         referenceCode: verifyRefCode.trim() || undefined,
         note: verifyNote.trim() || undefined,
+        paymentMethod,
       });
       setDetail(updated);
       hydrateFromDetail(updated);
@@ -506,6 +552,62 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
       void loadList();
     } catch (err) {
       notify.error(getErrorMessage(err, 'Không thể xác nhận tiền cọc'), '');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleOfflineSign = async () => {
+    if (!detail) return;
+    if (!offlineSignerName.trim()) {
+      notify.error('Vui lòng nhập tên người ký hợp đồng', '');
+      return;
+    }
+    if (!offlineSignature) {
+      notify.error('Vui lòng để khách ký tên vào khung chữ ký', '');
+      return;
+    }
+    const collectDeposit = offlineDepositReceived && Number(detail.depositAmount || 0) > 0;
+    setSubmitting(true);
+    try {
+      const updated = await recordAdminOfflineSigning(detail.id, {
+        signerName: offlineSignerName.trim(),
+        signatureData: offlineSignature,
+        depositReceived: collectDeposit,
+        depositAmount: collectDeposit ? offlineDepositAmount : undefined,
+        paymentMethod: collectDeposit ? offlinePaymentMethod : undefined,
+        note: offlineNote.trim() || undefined,
+      });
+      setDetail(updated);
+      hydrateFromDetail(updated);
+      notify.success(
+        updated.status === 'DEPOSIT_CONFIRMED'
+          ? 'Đã ghi nhận ký trực tiếp & thu cọc. Sẵn sàng lắp đặt.'
+          : 'Đã ghi nhận khách ký hợp đồng trực tiếp. Đang chờ cọc.',
+        ''
+      );
+      void loadList();
+    } catch (err) {
+      notify.error(getErrorMessage(err, 'Không ghi nhận được hợp đồng ký trực tiếp'), '');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAttachOfflineSignature = async () => {
+    if (!detail) return;
+    if (!offlineSignature) {
+      notify.error('Vui lòng để khách ký tên vào khung chữ ký', '');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const updated = await attachAdminOfflineSignature(detail.id, offlineSignature);
+      setDetail(updated);
+      hydrateFromDetail(updated);
+      notify.success('Đã bổ sung chữ ký khách hàng vào hợp đồng', '');
+    } catch (err) {
+      notify.error(getErrorMessage(err, 'Không bổ sung được chữ ký'), '');
     } finally {
       setSubmitting(false);
     }
@@ -552,6 +654,16 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
       notify.error('Vui lòng chọn ngôi nhà có sẵn để bàn giao', '');
       return;
     }
+    if (handoverMode === 'CREATE_NEW_HOME' && ownerMode !== 'CONTRACT_CUSTOMER') {
+      if (!ownerEmail.trim()) {
+        notify.error('Vui lòng nhập email cho tài khoản chủ nhà', '');
+        return;
+      }
+      if (ownerMode === 'NEW_ACCOUNT' && ownerPassword.trim().length < 8) {
+        notify.error('Mật khẩu tạm cho khách cần ít nhất 8 ký tự', '');
+        return;
+      }
+    }
     setSubmitting(true);
     try {
       const updated = await handoverAdminContract(detail.id, {
@@ -561,6 +673,14 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
         homeAddress: handoverMode === 'CREATE_NEW_HOME' ? handoverHomeAddress.trim() : undefined,
         handoverNote: handoverNote.trim() || undefined,
         devices: handoverDevices,
+        ...(handoverMode === 'CREATE_NEW_HOME' && ownerMode !== 'CONTRACT_CUSTOMER'
+          ? {
+              ownerMode,
+              ownerEmail: ownerEmail.trim() || undefined,
+              ownerFullName: ownerFullName.trim() || undefined,
+              ownerPassword: ownerMode === 'NEW_ACCOUNT' ? ownerPassword : undefined,
+            }
+          : {}),
       });
       setDetail(updated);
       hydrateFromDetail(updated);
@@ -790,6 +910,27 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                       <p className="text-xs text-muted mt-0.5">
                         Công trình: {detail.homeName} ({HOME_TYPE_LABELS[detail.homeType] || detail.homeType}) — {detail.installAddress}
                       </p>
+                      <div className="flex flex-wrap gap-1.5 mt-2 text-[11px]">
+                        <span className="px-2 py-0.5 rounded-lg bg-primary/10 text-primary-hover font-bold">
+                          {PACKAGE_LABELS[detail.packageCode || ''] || detail.packageCode || 'Chưa chọn gói'}
+                        </span>
+                        {detail.floorCount ? (
+                          <span className="px-2 py-0.5 rounded-lg bg-sidebar text-muted">{detail.floorCount} tầng</span>
+                        ) : null}
+                        {detail.bedroomCount ? (
+                          <span className="px-2 py-0.5 rounded-lg bg-sidebar text-muted">{detail.bedroomCount} phòng / khu vực</span>
+                        ) : null}
+                        {detail.buildingCondition && (
+                          <span className="px-2 py-0.5 rounded-lg bg-sidebar text-muted">
+                            {BUILDING_CONDITION_LABELS[detail.buildingCondition] || detail.buildingCondition}
+                          </span>
+                        )}
+                        {detail.desiredTimeline && (
+                          <span className="px-2 py-0.5 rounded-lg bg-sidebar text-muted">
+                            Lắp: {TIMELINE_LABELS[detail.desiredTimeline] || detail.desiredTimeline}
+                          </span>
+                        )}
+                      </div>
                       {detail.customerNote && (
                         <p className="text-xs text-[#78350f] mt-1.5 bg-[#fef3c7] px-3 py-1.5 rounded-xl border border-[#f59e0b]">
                           <strong>Ghi chú khách hàng:</strong> {detail.customerNote}
@@ -797,6 +938,18 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                       )}
                     </div>
 
+                    <div className="flex flex-wrap items-center gap-2">
+                    {detail.status === 'SUBMITTED' && (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={handleMarkContacted}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-primary/40 text-primary-hover text-xs font-semibold hover:bg-primary/10 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Đã liên hệ / Đang khảo sát
+                      </button>
+                    )}
                     {['SUBMITTED', 'SURVEYING', 'QUOTED', 'REVISION_REQUESTED', 'AWAITING_DEPOSIT'].includes(detail.status) && (
                       <button
                         type="button"
@@ -808,6 +961,7 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                         Hủy hồ sơ
                       </button>
                     )}
+                    </div>
                   </div>
 
                   {/* Prominent Banner when Customer requests revision */}
@@ -866,10 +1020,9 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                   {/* Workspace Tabs */}
                   <div className="flex flex-wrap gap-2 border-t border-line/60 pt-3">
                     {[
-                      { id: 'survey' as const, label: '1. Hồ sơ nhu cầu & Khảo sát', icon: Search },
-                      { id: 'compose' as const, label: '2. Phương án & Hợp đồng', icon: FileText },
-                      { id: 'operations' as const, label: '3. Đặt cọc & Bàn giao (Bypass QR)', icon: Wrench },
-                      { id: 'preview' as const, label: '4. Văn bản A4 & In PDF', icon: Eye },
+                      { id: 'compose' as const, label: '1. Thiết bị & Hợp đồng', icon: FileText },
+                      { id: 'operations' as const, label: '2. Ký, Đặt cọc & Bàn giao', icon: Wrench },
+                      { id: 'preview' as const, label: '3. Văn bản A4 & In PDF', icon: Eye },
                     ].map((t) => {
                       const TabIcon = t.icon;
                       return (
@@ -890,21 +1043,6 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                     })}
                   </div>
                 </div>
-
-                {/* TAB 0: CONSULTATION DOSSIER & TECHNICAL SURVEY */}
-                {activeTab === 'survey' && (
-                  <div className="print:hidden">
-                    <SurveyProfileCard
-                      key={`${detail.id}-${detail.updatedAt}`}
-                      contract={detail}
-                      mode="admin"
-                      locked={isLocked}
-                      submitting={submitting}
-                      onSaveSurvey={handleSaveSurvey}
-                      onPromoteToQuotation={handlePromoteSurveyToProposal}
-                    />
-                  </div>
-                )}
 
                 {/* TAB 1: CONTRACT COMPOSER */}
                 {activeTab === 'compose' && (
@@ -1300,12 +1438,103 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                 {/* TAB 2: DEPOSIT VERIFICATION & TURNKEY HANDOVER */}
                 {activeTab === 'operations' && (
                   <div className="print:hidden space-y-4">
+                    {/* Offline / paper signing */}
+                    {detail.status === 'QUOTED' && (
+                      <div className="rounded-3xl border border-line bg-surface/95 p-5 space-y-4">
+                        <div>
+                          <h3 className="text-sm font-bold text-text flex items-center gap-2">
+                            <FileText className="w-4 h-4 text-primary" />
+                            Khách ký hợp đồng giấy trực tiếp
+                          </h3>
+                          <p className="text-xs text-muted mt-1">
+                            Dùng khi khách ký trực tiếp với nhân viên thay vì tự ký online. Đưa máy cho khách ký vào khung bên dưới, chữ ký sẽ hiện trên hợp đồng cho cả khách và admin. Nếu thu cọc luôn tại chỗ, hợp đồng chuyển thẳng sang
+                            &quot;Đã xác nhận cọc&quot;, khách không cần thao tác gì trên hệ thống.
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-xs font-medium text-muted mb-1">Tên người ký (bên B)</label>
+                            <input
+                              type="text"
+                              value={offlineSignerName}
+                              onChange={(e) => setOfflineSignerName(e.target.value)}
+                              className={inputCls}
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-muted mb-1">Ghi chú</label>
+                            <input
+                              type="text"
+                              value={offlineNote}
+                              onChange={(e) => setOfflineNote(e.target.value)}
+                              placeholder="VD: Ký tại công trình ngày khảo sát"
+                              className={inputCls}
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-muted mb-1">Chữ ký của khách</label>
+                          <SignaturePad key={`offline-sig-${detail.id}-${detail.contractVersion}`} onChange={setOfflineSignature} />
+                        </div>
+                        {Number(detail.depositAmount || 0) > 0 ? (
+                          <div className="space-y-3">
+                            <label className="flex items-center gap-2 text-xs font-semibold text-text cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={offlineDepositReceived}
+                                onChange={(e) => setOfflineDepositReceived(e.target.checked)}
+                              />
+                              Đã thu tiền cọc ({formatVnd(detail.depositAmount)}) ngay khi ký
+                            </label>
+                            {offlineDepositReceived && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                  <label className="block text-xs font-medium text-muted mb-1">Số tiền đã thu (VNĐ)</label>
+                                  <input
+                                    type="number"
+                                    value={offlineDepositAmount}
+                                    onChange={(e) => setOfflineDepositAmount(Number(e.target.value) || 0)}
+                                    className={`${inputCls} font-mono`}
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-medium text-muted mb-1">Hình thức thu</label>
+                                  <select
+                                    value={offlinePaymentMethod}
+                                    onChange={(e) => setOfflinePaymentMethod(e.target.value as DepositPaymentMethod)}
+                                    className={inputCls}
+                                  >
+                                    {Object.entries(PAYMENT_METHOD_LABELS).map(([v, l]) => (
+                                      <option key={v} value={v}>{l}</option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-muted italic">Hợp đồng không yêu cầu đặt cọc.</p>
+                        )}
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={handleOfflineSign}
+                            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary-hover shadow-sm cursor-pointer disabled:opacity-60"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            Ghi nhận khách đã ký
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Deposit Verification Section */}
                     <div className="rounded-3xl border border-line bg-surface/95 p-5 space-y-4">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="text-sm font-bold text-text flex items-center gap-2">
                           <CreditCard className="w-4 h-4 text-amber-600" />
-                          Bước 1 · Đối soát chuyển khoản đặt cọc ({detail.depositPercent}% = {formatVnd(detail.depositAmount)})
+                          Xác nhận tiền đặt cọc ({detail.depositPercent}% = {formatVnd(detail.depositAmount)})
                         </h3>
                         {detail.depositVerifiedAt && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 text-xs font-bold">
@@ -1340,7 +1569,19 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
 
                       {['AWAITING_DEPOSIT', 'DEPOSIT_SUBMITTED'].includes(detail.status) ? (
                         <div className="space-y-3 pt-1">
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                            <div>
+                              <label className="block text-xs font-medium text-muted mb-1">Hình thức nhận</label>
+                              <select
+                                value={paymentMethod}
+                                onChange={(e) => setPaymentMethod(e.target.value as DepositPaymentMethod)}
+                                className={inputCls}
+                              >
+                                {Object.entries(PAYMENT_METHOD_LABELS).map(([v, l]) => (
+                                  <option key={v} value={v}>{l}</option>
+                                ))}
+                              </select>
+                            </div>
                             <div>
                               <label className="block text-xs font-medium text-muted mb-1">Số tiền thực nhận (VNĐ)</label>
                               <input
@@ -1351,7 +1592,9 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-medium text-muted mb-1">Mã tham chiếu ngân hàng</label>
+                              <label className="block text-xs font-medium text-muted mb-1">
+                                {paymentMethod === 'BANK_TRANSFER' ? 'Mã tham chiếu ngân hàng' : 'Số phiếu thu (nếu có)'}
+                              </label>
                               <input
                                 type="text"
                                 value={verifyRefCode}
@@ -1403,9 +1646,31 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                             </button>
                           </div>
                         </div>
-                      ) : detail.status === 'SUBMITTED' || detail.status === 'QUOTED' || detail.status === 'REVISION_REQUESTED' ? (
-                        <p className="text-xs text-muted italic">Khách hàng cần ký hợp đồng trước khi chuyển khoản đặt cọc.</p>
+                      ) : ['SUBMITTED', 'SURVEYING', 'QUOTED', 'REVISION_REQUESTED'].includes(detail.status) ? (
+                        <p className="text-xs text-muted italic">
+                          Khách cần ký hợp đồng (online hoặc ghi nhận ký trực tiếp ở trên) trước khi xác nhận cọc.
+                        </p>
                       ) : null}
+                      {detail.userSignatureData === OFFLINE_SIGNATURE_MARKER && detail.userSignedAt && (
+                        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 space-y-2.5">
+                          <p className="text-xs font-semibold text-text">
+                            Hợp đồng do {detail.userSignatureName} ký trực tiếp lúc {formatDateTime(detail.userSignedAt)} nhưng chưa có ảnh chữ ký.
+                            Cho khách ký vào khung dưới để chữ ký hiện trên hợp đồng.
+                          </p>
+                          <SignaturePad key={`attach-sig-${detail.id}`} onChange={setOfflineSignature} />
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={handleAttachOfflineSignature}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary-hover cursor-pointer disabled:opacity-60"
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                              Lưu chữ ký
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     {/* Installation & Turnkey Direct Handover Section */}
@@ -1413,7 +1678,7 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-sm font-bold text-text flex items-center gap-2">
                           <Home className="w-4 h-4 text-primary" />
-                          Bước 2 · Lắp đặt &amp; Bàn giao Trực tiếp (Tạo Nhà + Add Thiết bị không cần quét QR)
+                          Lắp đặt &amp; Bàn giao Trực tiếp (Tạo Nhà + Add Thiết bị không cần quét QR)
                         </h3>
                         {detail.status === 'DEPOSIT_CONFIRMED' && (
                           <button
@@ -1462,6 +1727,86 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                             </button>
                           </div>
 
+                          {handoverMode === 'CREATE_NEW_HOME' && (
+                            <div className="rounded-2xl border border-line bg-sidebar/25 p-3.5 space-y-3">
+                              <p className="text-xs font-bold text-text">Tài khoản chủ nhà (OWNER)</p>
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                {([
+                                  {
+                                    id: 'CONTRACT_CUSTOMER',
+                                    title: 'Tài khoản khách đã có',
+                                    desc: detail.userId
+                                      ? 'Khách đã liên kết tài khoản với hợp đồng này.'
+                                      : `Dùng tài khoản trùng email ${detail.customerEmail} (nếu khách đã tự đăng ký).`,
+                                  },
+                                  {
+                                    id: 'NEW_ACCOUNT',
+                                    title: 'Tạo tài khoản cho khách',
+                                    desc: 'Admin đặt email + mật khẩu tạm rồi đưa cho khách đăng nhập.',
+                                  },
+                                  {
+                                    id: 'GOOGLE_EMAIL',
+                                    title: 'Dùng email Google của khách',
+                                    desc: 'Khách chỉ cần bấm "Đăng nhập với Google" bằng email này là vào được nhà.',
+                                  },
+                                ] as { id: HandoverOwnerMode; title: string; desc: string }[]).map((o) => (
+                                  <button
+                                    key={o.id}
+                                    type="button"
+                                    onClick={() => setOwnerMode(o.id)}
+                                    className={`text-left rounded-xl border p-2.5 cursor-pointer transition-all ${
+                                      ownerMode === o.id ? 'border-primary bg-primary/10' : 'border-line bg-surface hover:border-primary/40'
+                                    }`}
+                                  >
+                                    <p className="text-xs font-bold text-text">{o.title}</p>
+                                    <p className="text-[11px] text-muted mt-0.5">{o.desc}</p>
+                                  </button>
+                                ))}
+                              </div>
+                              {ownerMode !== 'CONTRACT_CUSTOMER' && (
+                                <div className={`grid grid-cols-1 gap-3 ${ownerMode === 'NEW_ACCOUNT' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+                                  <div>
+                                    <label className="block text-xs font-medium text-muted mb-1">
+                                      {ownerMode === 'GOOGLE_EMAIL' ? 'Email Google của khách' : 'Email đăng nhập'}
+                                    </label>
+                                    <input
+                                      type="email"
+                                      value={ownerEmail}
+                                      onChange={(e) => setOwnerEmail(e.target.value)}
+                                      placeholder={ownerMode === 'GOOGLE_EMAIL' ? 'tenkhach@gmail.com' : 'email@khach.com'}
+                                      className={inputCls}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs font-medium text-muted mb-1">Họ tên</label>
+                                    <input
+                                      type="text"
+                                      value={ownerFullName}
+                                      onChange={(e) => setOwnerFullName(e.target.value)}
+                                      className={inputCls}
+                                    />
+                                  </div>
+                                  {ownerMode === 'NEW_ACCOUNT' && (
+                                    <div>
+                                      <label className="block text-xs font-medium text-muted mb-1">Mật khẩu tạm (≥ 8 ký tự)</label>
+                                      <input
+                                        type="text"
+                                        value={ownerPassword}
+                                        onChange={(e) => setOwnerPassword(e.target.value)}
+                                        autoComplete="off"
+                                        className={`${inputCls} font-mono`}
+                                      />
+                                    </div>
+                                  )}
+                                  <p className="sm:col-span-full text-[11px] text-muted">
+                                    Nếu email này đã có tài khoản HESTA thì hệ thống dùng luôn tài khoản đó làm chủ nhà
+                                    {ownerMode === 'NEW_ACCOUNT' ? ' (không đổi mật khẩu cũ).' : '.'} Khách nên đổi mật khẩu sau lần đăng nhập đầu.
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
                           {handoverMode === 'CREATE_NEW_HOME' ? (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div>
@@ -1509,27 +1854,34 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                               <p className="text-xs font-bold text-text">
                                 Thiết bị gán trực tiếp vào nhà không cần quét QR ({handoverDevices.length})
                               </p>
-                              <button
-                                type="button"
-                                onClick={() =>
+<select
+                                value=""
+                                onChange={(e) => {
+                                  const cat = options?.catalogs.find((c) => c.id === e.target.value);
+                                  if (!cat) return;
                                   setHandoverDevices((prev) => [
                                     ...prev,
                                     {
                                       contractItemId: null,
                                       existingDeviceId: null,
-                                      catalogId: options?.catalogs[0]?.id ?? null,
-                                      deviceName: options?.catalogs[0]?.name ?? 'Thiết bị HESTA',
+                                      catalogId: cat.id,
+                                      deviceName: cat.name,
                                       roomName: 'Phòng khách',
                                       nodeCode: '',
                                       localId: '',
-                                      warrantyMonths: 12,
+                                      warrantyMonths: cat.warrantyMonths || 12,
                                     },
-                                  ])
-                                }
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-line bg-sidebar/50 text-[11px] font-semibold cursor-pointer"
+                                  ]);
+                                }}
+                                className="max-w-[260px] rounded-xl border border-line bg-sidebar/50 px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
                               >
-                                <Plus className="w-3.5 h-3.5" /> Thêm dòng thiết bị
-                              </button>
+                                <option value="">+ Thêm thiết bị...</option>
+                                {options?.catalogs.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    {c.name} ({c.modelCode})
+                                  </option>
+                                ))}
+                              </select>
                             </div>
 
                             {handoverMode === 'LINK_EXISTING_HOME' && handoverDevices.length > 0 && (
@@ -1547,11 +1899,11 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
 
                             {handoverDevices.length > 0 && (
                               <div className="hidden sm:grid grid-cols-12 gap-2 px-3 py-1.5 rounded-xl bg-sidebar/40 border border-line/60 text-[11px] font-bold uppercase tracking-wider text-muted">
-                                <div className="col-span-3">Tên thiết bị</div>
+                                <div className="col-span-3">Loại thiết bị · Tên hiển thị</div>
                                 <div className="col-span-2">Phòng / khu vực</div>
-                                <div className="col-span-3">Nguồn thiết bị</div>
-                                <div className="col-span-2">Node ESP32</div>
-                                <div className="col-span-1">localId</div>
+                                <div className="col-span-3" title="Tạo thiết bị mới với serial tự sinh, hoặc lấy 1 thiết bị cụ thể đã nhập kho (đã in QR)">Thiết bị thật (serial)</div>
+                                <div className="col-span-2" title="Mã bo mạch ESP32 điều khiển thiết bị này">Node ESP32</div>
+                                <div className="col-span-1" title="Kênh/chân trên node, VD sw1, relay2">Kênh</div>
                                 <div className="col-span-1 text-right">Xóa</div>
                               </div>
                             )}
@@ -1559,7 +1911,34 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                             <div className="space-y-2 max-h-72 overflow-y-auto custom-scrollbar pr-1">
                               {handoverDevices.map((dev, idx) => (
                                 <div key={idx} className="grid grid-cols-12 gap-2 items-center rounded-2xl border border-line bg-sidebar/20 p-2.5 text-xs">
-                                  <div className="col-span-12 sm:col-span-3">
+                                  <div className="col-span-12 sm:col-span-3 space-y-1.5">
+                                    <select
+                                      value={dev.catalogId || ''}
+                                      disabled={Boolean(dev.existingDeviceId)}
+                                      onChange={(e) => {
+                                        const cat = options?.catalogs.find((c) => c.id === e.target.value);
+                                        setHandoverDevices((prev) =>
+                                          prev.map((x, i) =>
+                                            i === idx
+                                              ? {
+                                                  ...x,
+                                                  catalogId: cat?.id ?? null,
+                                                  deviceName: cat ? cat.name : x.deviceName,
+                                                  warrantyMonths: cat?.warrantyMonths || x.warrantyMonths,
+                                                }
+                                              : x
+                                          )
+                                        );
+                                      }}
+                                      className={inputCls}
+                                    >
+                                      <option value="">Chọn loại thiết bị...</option>
+                                      {options?.catalogs.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                          {c.name} ({c.modelCode})
+                                        </option>
+                                      ))}
+                                    </select>
                                     <input
                                       type="text"
                                       value={dev.deviceName || ''}
@@ -1597,6 +1976,7 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                                               ? {
                                                   ...x,
                                                   existingDeviceId: val,
+                                                  catalogId: inv?.catalogId || x.catalogId,
                                                   nodeCode: inv?.nodeCode || x.nodeCode,
                                                 }
                                               : x
@@ -1605,10 +1985,12 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                                       }}
                                       className={inputCls}
                                     >
-                                      <option value="">Tạo mới từ Catalog (auto serial)</option>
-                                      {options?.unclaimedDevices.map((u) => (
+                                      <option value="">Thiết bị mới (serial tự sinh)</option>
+                                      {options?.unclaimedDevices
+                                        .filter((u) => !dev.catalogId || !u.catalogId || u.catalogId === dev.catalogId)
+                                        .map((u) => (
                                         <option key={u.id} value={u.id}>
-                                          Kho UNCLAIMED: {u.serialNumber} ({u.name})
+                                          Trong kho: {u.serialNumber} ({u.name})
                                         </option>
                                       ))}
                                     </select>
@@ -1635,7 +2017,7 @@ export const AdminContractsPage: React.FC<AdminContractsPageProps> = ({
                                           prev.map((x, i) => (i === idx ? { ...x, localId: e.target.value } : x))
                                         )
                                       }
-                                      placeholder="localId"
+                                      placeholder="sw1"
                                       className={`${inputCls} font-mono`}
                                     />
                                   </div>

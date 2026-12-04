@@ -1,7 +1,7 @@
 import React from 'react';
 import { Building2, CheckCircle2, Copy, Printer, ShieldCheck } from 'lucide-react';
 import type { ContractDetail } from '../../types/contract';
-import { formatDateOnly, formatDateTime, formatVnd, HOME_TYPE_LABELS } from './contractFormat';
+import { formatDateOnly, formatDateTime, formatVnd, HOME_TYPE_LABELS, OFFLINE_SIGNATURE_MARKER } from './contractFormat';
 import { notify } from '../ui/notify';
 
 interface ContractDocumentViewProps {
@@ -327,7 +327,14 @@ export const ContractDocumentView: React.FC<ContractDocumentViewProps> = ({
             <p className="text-xs font-bold uppercase text-[#0f172a]">ĐẠI DIỆN BÊN B (KHÁCH HÀNG)</p>
             <p className="text-[11px] text-[#475569]">Xác nhận đồng ý điều khoản &amp; ký điện tử</p>
             <div className="h-24 flex flex-col items-center justify-center rounded-xl border border-dashed border-[#94a3b8] bg-[#f8fafc] px-3 overflow-hidden">
-              {contract.userSignedAt && contract.userSignatureData ? (
+              {contract.userSignedAt && contract.userSignatureData === OFFLINE_SIGNATURE_MARKER ? (
+                <>
+                  <span className="text-xs font-bold text-[#0f172a]">Đã ký trực tiếp với nhân viên HESTA</span>
+                  <span className="text-[11px] font-semibold text-[#0f172a]">
+                    {contract.userSignatureName} · {formatDateTime(contract.userSignedAt)}
+                  </span>
+                </>
+              ) : contract.userSignedAt && contract.userSignatureData ? (
                 <>
                   <img
                     src={contract.userSignatureData}

@@ -137,7 +137,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
   };
 
   const inviteUrl = invitation
-    ? `${window.location.origin}/join/${invitation.inviteToken}`
+    ? `${window.location.origin}/join?token=${encodeURIComponent(invitation.inviteToken)}`
     : '';
 
   const handleCopyLink = async () => {
@@ -220,19 +220,19 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="invite-modal-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/45 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={handleClose}
     >
       <div
         ref={modalRef}
-        className="glass-g2 w-full sm:max-w-[480px] rounded-t-[28px] sm:rounded-3xl border border-[var(--border)] shadow-2xl p-6 space-y-5 animate-in slide-in-from-bottom sm:zoom-in-95 duration-200 bg-[var(--surface)] text-[var(--text)] relative"
+        className="w-full sm:max-w-[560px] max-h-[92dvh] sm:max-h-[min(86vh,760px)] flex flex-col rounded-t-[28px] sm:rounded-3xl border border-[color-mix(in_srgb,var(--text)_9%,transparent)] shadow-2xl px-6 pt-6 pb-5 gap-4 animate-in slide-in-from-bottom sm:zoom-in-95 duration-200 bg-[var(--solid)] text-[var(--text)] relative overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile handle */}
         <div className="w-10 h-1 rounded-full bg-[var(--border)] mx-auto -mt-2 mb-2 sm:hidden" />
 
         {/* ── Header ── */}
-        <div className="flex items-start justify-between gap-3 pb-3 border-b border-[var(--border)]">
+        <div className="flex items-start justify-between gap-3 pb-3 border-b border-[color-mix(in_srgb,var(--text)_9%,transparent)] shrink-0">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               {step === 2 && (
@@ -267,8 +267,10 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
         </div>
 
         {/* ── STEP 1: Quyền truy cập ── */}
-        {step === 1 && (
-          <div className="space-y-4">
+        {/* Step 1 stays mounted (hidden on step 2) so "Thay đổi" keeps the chosen access. */}
+        {(
+          <div className={step === 1 ? 'flex flex-col gap-4 min-h-0 flex-1' : 'hidden'}>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain -mx-6 px-6 pb-1">
             <AccessEditor
               homeId={homeId}
               showSaveButton={false}
@@ -280,12 +282,13 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
                 });
               }}
             />
+            </div>
 
-            <div className="pt-2 flex items-center gap-2">
+            <div className="pt-3 flex items-center gap-2 shrink-0 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)]">
               <button
                 type="button"
                 onClick={handleClose}
-                className="flex-1 h-11 px-4 rounded-xl border border-[var(--border)] text-xs font-semibold text-[var(--secondary)] hover:bg-[var(--muted)] transition-all cursor-pointer"
+                className="flex-1 h-11 px-4 rounded-xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] text-xs font-semibold text-[var(--secondary)] hover:bg-[var(--muted)] transition-all cursor-pointer"
               >
                 Hủy
               </button>
@@ -303,9 +306,9 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
 
         {/* ── STEP 2: Phương thức mời ── */}
         {step === 2 && (
-          <div className="space-y-4">
+          <div className="space-y-4 min-h-0 overflow-y-auto -mx-6 px-6">
             {/* Scope Summary Pill with Change Button */}
-            <div className="p-3 rounded-xl bg-[var(--muted)]/50 border border-[var(--border)] flex items-center justify-between gap-3 text-xs">
+            <div className="p-3 rounded-xl bg-[var(--muted)] border border-[color-mix(in_srgb,var(--text)_9%,transparent)] flex items-center justify-between gap-3 text-xs">
               <div className="min-w-0 flex-1">
                 <span className="text-[var(--secondary)] block text-[11px]">Quyền đã chọn</span>
                 <span className="font-semibold text-[var(--text)] truncate block mt-0.5">
@@ -381,7 +384,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
                         readOnly
                         value={inviteUrl}
                         onClick={handleCopyLink}
-                        className="flex-1 min-w-0 h-11 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--solid)] text-xs text-[var(--text)] font-mono outline-none focus:ring-1 focus:ring-[var(--accent)] select-all cursor-pointer"
+                        className="flex-1 min-w-0 h-11 px-3.5 rounded-xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-[var(--muted)] text-xs text-[var(--text)] font-mono outline-none focus:ring-1 focus:ring-[var(--accent)] select-all cursor-pointer"
                         title={inviteUrl}
                       />
                       <button

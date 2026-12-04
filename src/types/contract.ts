@@ -332,4 +332,11 @@ export interface HandoverContractRequest {
   homeAddress?: string;
   handoverNote?: string;
   devices: HandoverDeviceInput[];
+  /** CONTRACT_CUSTOMER (mặc định) | NEW_ACCOUNT (Admin tạo TK + mật khẩu tạm) | GOOGLE_EMAIL (gán email Google của khách) */
+  ownerMode?: HandoverOwnerMode;
+  ownerEmail?: string;
+  ownerFullName?: string;
+  ownerPassword?: string;
 }
+
+export type HandoverOwnerMode = 'CONTRACT_CUSTOMER' | 'NEW_ACCOUNT' | 'GOOGLE_EMAIL';

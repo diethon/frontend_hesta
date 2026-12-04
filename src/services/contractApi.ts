@@ -138,9 +138,33 @@ export const addAdminContractComment = async (
 
 export const confirmAdminDeposit = async (
   contractId: string,
-  payload?: { verifiedAmount?: number; referenceCode?: string; note?: string }
+  payload?: { verifiedAmount?: number; referenceCode?: string; note?: string; paymentMethod?: DepositPaymentMethod }
 ): Promise<ContractDetail> => {
   const res = await apiClient.post(`/admin/contracts/${contractId}/deposit/confirm`, payload ?? {});
+  return res.data.result;
+};
+
+export type DepositPaymentMethod = 'BANK_TRANSFER' | 'CASH' | 'OTHER';
+
+export const attachAdminOfflineSignature = async (contractId: string, signatureData: string): Promise<ContractDetail> => {
+  const res = await apiClient.post(`/admin/contracts/${contractId}/offline-signature`, { signatureData });
+  return res.data.result;
+};
+
+/** Admin ghi nhận khách đã ký hợp đồng giấy trực tiếp (tùy chọn thu cọc luôn tại chỗ). */
+export const recordAdminOfflineSigning = async (
+  contractId: string,
+  payload: {
+    signerName: string;
+    signatureData?: string;
+    depositReceived?: boolean;
+    depositAmount?: number;
+    paymentMethod?: DepositPaymentMethod;
+    referenceCode?: string;
+    note?: string;
+  }
+): Promise<ContractDetail> => {
+  const res = await apiClient.post(`/admin/contracts/${contractId}/offline-sign`, payload);
   return res.data.result;
 };
 

@@ -412,7 +412,9 @@ export const AdminCatalogModal: React.FC<AdminCatalogModalProps> = ({
                   placeholder="450000"
                   className="w-full min-h-[44px] rounded-xl border border-line bg-sidebar/30 px-3.5 py-2.5 text-xs sm:text-sm font-mono text-text focus:border-primary focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
                 />
-                <span className="text-[11px] text-muted block mt-1">Dùng tự động khi lập hợp đồng</span>
+                <span className="text-[11px] text-muted block mt-1">
+                  {(formData.unitPrice ?? 0).toLocaleString('vi-VN')} đ · dùng tự động khi lập hợp đồng
+                </span>
               </div>
               <div>
                 <label htmlFor="catalog-warranty" className="block text-xs font-medium text-text mb-1">

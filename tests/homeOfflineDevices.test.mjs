@@ -337,7 +337,7 @@ test('HomeFavoriteDevices renders offline Light, AC, and Gate with read-only sum
   assert.equal(commandCalls.length, 0);
 });
 
-function createDevicePageHarness({ initialDevices = [], onSendCommand, onSendPower, onNotify } = {}) {
+function createDevicePageHarness({ initialDevices = [], onSendCommand, onSendPower, onNotify, onFetchDevices } = {}) {
   const filename = resolve(root, 'src/components/device/DevicePage.tsx');
   const source = readFileSync(filename, 'utf8');
   const { outputText } = ts.transpileModule(source, {
@@ -353,6 +353,10 @@ function createDevicePageHarness({ initialDevices = [], onSendCommand, onSendPow
   const refs = [];
   let stateCursor = 0;
   let refCursor = 0;
+  let homeId = 'home-1';
+  let layoutHomeId;
+  let layoutEffect;
+  let cleanupLayout;
 
   const FakeIcon = (props) => React.createElement('svg', props);
   const customRequire = (id) => {
@@ -380,13 +384,14 @@ function createDevicePageHarness({ initialDevices = [], onSendCommand, onSendPow
         useCallback: (fn) => fn,
         useMemo: (fn) => fn(),
         useEffect: () => {},
+        useLayoutEffect: (effect) => { layoutEffect = effect; },
       };
       return hookReact;
     }
     if (id === 'react-router') {
       return {
         useNavigate: () => () => {},
-        useParams: () => ({ homeId: 'home-1' }),
+        useParams: () => ({ homeId }),
         Navigate: () => null,
       };
     }
@@ -427,7 +432,10 @@ function createDevicePageHarness({ initialDevices = [], onSendCommand, onSendPow
     if (id === './DevicesOverviewStrip') return { DevicesOverviewStrip: () => null };
     if (id === '../../services/deviceApi') {
       return {
-        getDevicesByHome: async () => initialDevices,
+        getDevicesByHome: async (id) => {
+          onFetchDevices?.(id);
+          return initialDevices;
+        },
         sendDeviceCommand: async (...args) => onSendCommand?.(...args),
         sendManualPowerCommand: async (...args) =>
           onSendPower ? onSendPower(...args) : { command: { success: true } },
@@ -490,10 +498,17 @@ function createDevicePageHarness({ initialDevices = [], onSendCommand, onSendPow
     mod.exports
   );
 
-  const renderTree = () => {
+  const renderTree = (nextHomeId = homeId) => {
+    homeId = nextHomeId;
     stateCursor = 0;
     refCursor = 0;
-    return mod.exports.DevicePage({});
+    const tree = mod.exports.DevicePage({});
+    if (layoutHomeId !== homeId) {
+      cleanupLayout?.();
+      cleanupLayout = layoutEffect?.();
+      layoutHomeId = homeId;
+    }
+    return tree;
   };
 
   const renderHtml = () => {
@@ -504,6 +519,31 @@ function createDevicePageHarness({ initialDevices = [], onSendCommand, onSendPow
 
   return { renderTree, renderHtml, normalizeSearchText: mod.exports.normalizeSearchText };
 }
+
+test('DevicePage ignores a power response from a previous visit to the same home', async () => {
+  const light = {
+    id: 'light-1', homeId: 'home-1', name: 'Light', deviceType: 'LIGHT',
+    status: 'ONLINE', currentState: { power: 'ON' },
+  };
+  let finishCommand;
+  const response = new Promise((resolve) => { finishCommand = resolve; });
+  const refreshes = [];
+  const harness = createDevicePageHarness({
+    initialDevices: [light],
+    onSendPower: () => response,
+    onFetchDevices: (id) => refreshes.push(id),
+  });
+  const deviceCard = (tree) => findElements(tree, (el) => el.type?.name === 'DevicesDeviceCard')[0];
+  const pending = deviceCard(harness.renderTree()).props.onToggle(light.id);
+  harness.renderTree('home-2');
+  const currentCard = deviceCard(harness.renderTree('home-1'));
+  finishCommand({ command: { success: true } });
+  await pending;
+  assert.deepEqual(refreshes, []);
+
+  await currentCard.props.onToggle(light.id);
+  assert.deepEqual(refreshes, ['home-1']);
+});
 
 test('DevicePage search bar filters with Vietnamese diacritic-insensitive matching and clears cleanly', () => {
   const sampleDevices = [
@@ -1506,9 +1546,9 @@ test('Test-HTTP device UI protocols (FAN, TV, AC, DOOR, WATER_PUMP) and sensor D
   const fanCard = pageCards.find((c) => c.props.device.id === 'fan-1');
   const tvCard = pageCards.find((c) => c.props.device.id === 'tv-1');
   const acCard = pageCards.find((c) => c.props.device.id === 'ac-1');
-  await fanCard.props.onToggle();
-  await tvCard.props.onToggle();
-  await acCard.props.onToggle();
+  await fanCard.props.onToggle(fanDev.id);
+  await tvCard.props.onToggle(tvDev.id);
+  await acCard.props.onToggle(acDev.id);
   assert.deepEqual(pagePowerCalls, [
     ['fan-1', 'TURN_OFF'],
     ['tv-1', 'TURN_OFF'],
