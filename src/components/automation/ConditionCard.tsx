@@ -23,10 +23,18 @@ export interface ConditionCardProps {
 }
 
 // Only the three comparisons non-technical users need; older rules saved with GTE/LTE/NE still display via ruleLabels.
+// Flame and smoke sensors report only 0/1 (detected or not), never a level.
+const BOOLEAN_CHOICES: Record<string, { value: boolean; label: string }[]> = {
+  motion: [{ value: true, label: 'Có chuyển động' }, { value: false, label: 'Không có' }],
+  flame: [{ value: true, label: 'Có lửa' }, { value: false, label: 'Không có lửa' }],
+  smoke: [{ value: true, label: 'Có khói' }, { value: false, label: 'Không có khói' }],
+  default: [{ value: true, label: 'Bật (ON)' }, { value: false, label: 'Tắt (OFF)' }],
+};
+
 const OPERATORS = [
-  { code: 'GT', symbol: '>', label: 'Lớn hơn' },
-  { code: 'LT', symbol: '<', label: 'Nhỏ hơn' },
-  { code: 'EQ', symbol: '=', label: 'Bằng' },
+  { code: 'GT', label: 'Lớn hơn' },
+  { code: 'LT', label: 'Nhỏ hơn' },
+  { code: 'EQ', label: 'Bằng' },
 ] as const;
 
 export function formatConditionHuman(
@@ -53,7 +61,6 @@ export const ConditionCard: React.FC<ConditionCardProps> = ({
   onPickGroup,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [customAttrOpen, setCustomAttrOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -247,18 +254,9 @@ export const ConditionCard: React.FC<ConditionCardProps> = ({
 
           {/* (b) Attribute Chips */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-[11px] font-bold text-[var(--secondary)] uppercase tracking-wider block">
-                Theo dõi gì
-              </label>
-              <button
-                type="button"
-                onClick={() => setCustomAttrOpen((p) => !p)}
-                className="text-[11px] text-[var(--accent)] hover:underline cursor-pointer"
-              >
-                {customAttrOpen ? 'Ẩn chỉ số khác' : '+ Chỉ số khác'}
-              </button>
-            </div>
+            <label className="text-[11px] font-bold text-[var(--secondary)] uppercase tracking-wider block">
+              Theo dõi gì
+            </label>
 
             <div className="flex flex-wrap gap-1.5">
               {availableAttrs.map((attr) => {
@@ -293,21 +291,6 @@ export const ConditionCard: React.FC<ConditionCardProps> = ({
                 );
               })}
             </div>
-
-            {customAttrOpen && (
-              <input
-                type="text"
-                placeholder="Nhập tên thuộc tính tùy chỉnh (vd: co2, aqi)..."
-                value={condition.attribute}
-                onChange={(e) =>
-                  onChange({
-                    ...condition,
-                    attribute: e.target.value,
-                  })
-                }
-                className="w-full mt-2 px-3 py-2 text-xs rounded-xl border border-[var(--border)] bg-[var(--solid)] text-[var(--text)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
-              />
-            )}
           </div>
 
           {/* (c) Comparison Operators: hidden for yes/no readings, which always use EQ */}
@@ -331,7 +314,6 @@ export const ConditionCard: React.FC<ConditionCardProps> = ({
                     }`}
                     aria-pressed={isSelected}
                   >
-                    <span className="text-sm leading-none opacity-70" aria-hidden="true">{op.symbol}</span>
                     <span className="leading-tight">{op.label}</span>
                   </button>
                 );
@@ -350,16 +332,13 @@ export const ConditionCard: React.FC<ConditionCardProps> = ({
 
             {isBooleanCondition ? (
               <div className="grid grid-cols-2 gap-2 bg-[var(--solid)] p-1 rounded-2xl border border-[var(--border)]">
-                {[
-                  { value: true, label: condition.attribute === 'motion' ? 'Có chuyển động' : condition.attribute === 'flame' ? 'Phát hiện lửa' : 'Bật (ON)' },
-                  { value: false, label: condition.attribute === 'motion' || condition.attribute === 'flame' ? 'Không có' : 'Tắt (OFF)' },
-                ].map((item) => {
+                {(BOOLEAN_CHOICES[condition.attribute] ?? BOOLEAN_CHOICES.default).map((item) => {
                   const isChecked = condition.expectedValue === item.value || String(condition.expectedValue) === String(item.value);
                   return (
                     <button
                       key={String(item.value)}
                       type="button"
-                      onClick={() => onChange({ ...condition, expectedValue: item.value })}
+                      onClick={() => onChange({ ...condition, operator: 'EQ', expectedValue: item.value })}
                       className={`py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                         isChecked
                           ? 'bg-[var(--accent)] text-white shadow-xs'
