@@ -111,8 +111,6 @@ export const fallDetectionService = {
     } catch (e) {
       console.warn('Could not dismiss incident on backend:', e);
     }
-    // Also notify local AI engine
-    await this.dismissAiLocal();
   },
 
   async acknowledgeIncident(id: string): Promise<void> {
