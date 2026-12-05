@@ -1,9 +1,16 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { Flame, Volume2, VolumeX } from 'lucide-react';
-import { subscribeHazardAlert, type HazardAlert } from './hazardAlert';
+import { CloudFog, Flame, TriangleAlert, Volume2, VolumeX } from 'lucide-react';
+import { hazardKind, subscribeHazardAlert, type HazardAlert, type HazardKind } from './hazardAlert';
+
+/** Fire and smoke look and sound different so people can tell them apart at a glance or from another room. */
+const looks: Record<HazardKind, { label: string; Icon: typeof Flame; header: string; border: string; icon: string; soft: string; edge: string; beep: { hz: number; ms: number } }> = {
+  fire: { label: 'Báo cháy', Icon: Flame, header: 'bg-error', border: 'border-error', icon: 'text-error', soft: 'bg-error-soft', edge: 'sos-screen-edge', beep: { hz: 880, ms: 250 } },
+  smoke: { label: 'Báo khói', Icon: CloudFog, header: 'bg-warning', border: 'border-warning', icon: 'text-text', soft: 'bg-warning-soft', edge: 'hazard-edge-smoke', beep: { hz: 600, ms: 600 } },
+  other: { label: 'Cảnh báo khẩn cấp', Icon: TriangleAlert, header: 'bg-error', border: 'border-error', icon: 'text-error', soft: 'bg-error-soft', edge: 'sos-screen-edge', beep: { hz: 880, ms: 450 } },
+};
 
 /** Beeps until stopped. Browsers block audio until the user has interacted with the page once. */
-function useAlarmSound(active: boolean) {
+function useAlarmSound(active: boolean, hz: number, ms: number) {
   const ctx = useRef<AudioContext | null>(null);
 
   useEffect(() => {
@@ -29,21 +36,21 @@ function useAlarmSound(active: boolean) {
     gain.connect(audio.destination);
     const osc = audio.createOscillator();
     osc.type = 'square';
-    osc.frequency.value = 880;
+    osc.frequency.value = hz;
     osc.connect(gain);
     osc.start();
     let on = false;
     const timer = window.setInterval(() => {
       on = !on;
       gain.gain.setValueAtTime(on ? 0.15 : 0, audio.currentTime);
-    }, 450);
+    }, ms);
     return () => {
       window.clearInterval(timer);
       osc.stop();
       osc.disconnect();
       gain.disconnect();
     };
-  }, [active]);
+  }, [active, hz, ms]);
 }
 
 /** Mount once near the app root. Stays open (with sound) until someone acknowledges it. */
@@ -60,7 +67,8 @@ export function HazardAlertHost() {
   }), []);
 
   const open = alerts.length > 0;
-  useAlarmSound(open && !muted);
+  const look = looks[open ? hazardKind(alerts[0]) : 'other'];
+  useAlarmSound(open && !muted, look.beep.hz, look.beep.ms);
 
   useEffect(() => {
     if (!open) return;
@@ -85,7 +93,7 @@ export function HazardAlertHost() {
 
   return (
     <>
-      <div aria-hidden="true" className="sos-screen-edge pointer-events-none fixed inset-0 z-[109]" />
+      <div aria-hidden="true" className={`${look.edge} pointer-events-none fixed inset-0 z-[109]`} />
       <div className="fixed inset-0 z-[110] flex items-center justify-center bg-text/40 p-4 backdrop-blur-sm">
         <div
           ref={panel}
@@ -93,14 +101,14 @@ export function HazardAlertHost() {
           aria-modal="true"
           aria-labelledby={titleId}
           onKeyDown={onKeyDown}
-          className="w-full max-w-lg overflow-hidden rounded-3xl border-2 border-error bg-surface text-text shadow-float"
+          className={`w-full max-w-lg overflow-hidden rounded-3xl border-2 bg-surface text-text shadow-float ${look.border}`}
         >
-          <div className="flex items-start gap-4 bg-error p-6">
-            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-surface text-error">
-              <Flame size={30} aria-hidden="true" />
+          <div className={`flex items-start gap-4 p-6 ${look.header}`}>
+            <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-surface ${look.icon}`}>
+              <look.Icon size={30} aria-hidden="true" />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold uppercase tracking-wider text-text">Cảnh báo khẩn cấp</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-text">{look.label}</p>
               <h2 id={titleId} className="mt-1 break-words text-2xl font-extrabold leading-tight text-text">{latest.title}</h2>
             </div>
             <button
@@ -116,7 +124,7 @@ export function HazardAlertHost() {
           <div className="p-6">
             <p className="text-base leading-relaxed text-text">{latest.message}</p>
             {older.length > 0 ? (
-              <ul className="mt-4 space-y-1 rounded-2xl bg-error-soft p-3 text-sm text-text">
+              <ul className={`mt-4 space-y-1 rounded-2xl p-3 text-sm text-text ${look.soft}`}>
                 {older.map((alert) => <li key={alert.id}>{alert.title}</li>)}
               </ul>
             ) : null}
@@ -135,7 +143,7 @@ export function HazardAlertHost() {
                 ref={ackButton}
                 type="button"
                 onClick={acknowledge}
-                className={`min-h-11 rounded-xl bg-error px-4 text-sm font-bold text-text hover:brightness-95 ${latest.homeId ? '' : 'sm:col-span-2'}`}
+                className={`min-h-11 rounded-xl px-4 ${look.header} text-sm font-bold text-text hover:brightness-95 ${latest.homeId ? '' : 'sm:col-span-2'}`}
               >
                 Tôi đã biết
               </button>
