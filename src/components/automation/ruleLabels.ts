@@ -14,6 +14,8 @@ export const attributeLabels: Record<string, string> = {
   humidity: 'độ ẩm',
   motion: 'chuyển động',
   light: 'ánh sáng',
+  smoke: 'nồng độ khói/gas',
+  flame: 'lửa',
   power: 'công suất',
   state: 'trạng thái',
   eventType: 'sự kiện',
@@ -57,7 +59,7 @@ export function formatExpected(value: unknown): string {
   return value === undefined || value === null || value === '' ? '…' : String(value);
 }
 
-const attributeUnits: Record<string, string> = { temperature: '°C', humidity: '%', light: ' lux', power: ' W' };
+const attributeUnits: Record<string, string> = { temperature: '°C', humidity: '%', light: ' lux', smoke: ' ppm', power: ' W' };
 
 /** Comparison in words, e.g. "lớn hơn 30°C", so non-technical users never see "> 30". */
 export function describeComparison(attribute: string | undefined, operator: string | undefined, expected: unknown): string {
@@ -79,6 +81,9 @@ export function describeCondition(attribute: string | undefined, operator: strin
   if (attribute === 'motion' && (yes || no)) {
     const detected = operator === 'NE' ? !yes : yes;
     return detected ? `${deviceName} phát hiện có người` : `${deviceName} không còn thấy người`;
+  }
+  if (attribute === 'flame' && (yes || no)) {
+    return (operator === 'NE' ? !yes : yes) ? `${deviceName} phát hiện lửa` : `${deviceName} không còn thấy lửa`;
   }
   if ((attribute === 'state' || attribute === 'power') && (yes || no || expected === 'ON' || expected === 'OFF')) {
     const on = yes || expected === 'ON';
