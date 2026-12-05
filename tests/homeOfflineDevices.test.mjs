@@ -964,6 +964,40 @@ function loadControlTab({ onDeviceApiCall } = {}) {
   return mod.exports.ControlTab;
 }
 
+test('water pump without capabilities still offers on/off/toggle actions', () => {
+  const { getDeviceActions } = loadSource('src/components/deviceActionOptions.ts');
+  for (const deviceType of ['WATER_PUMP', 'PUMP']) {
+    const codes = getDeviceActions({ deviceType, capabilities: null }).map((a) => a.code);
+    assert.deepEqual(codes.filter((c) => c !== 'SET_STATE'), ['TURN_ON', 'TURN_OFF', 'TOGGLE']);
+  }
+});
+
+test('automation commands match what each firmware accepts', () => {
+  const { getDeviceActions, describeActionValue } = loadSource('src/components/deviceActionOptions.ts');
+  const codes = (device) => getDeviceActions(device).map((a) => a.code).filter((c) => c !== 'SET_STATE');
+  const speed = { SPEED: ['SET_SPEED', 'SET_FAN'] };
+
+  // AC firmware knows SET_FAN only; the fan knows SET_SPEED (1–3) only.
+  assert.ok(codes({ deviceType: 'AIR_CONDITIONER', capabilities: speed }).includes('SET_FAN'));
+  assert.ok(!codes({ deviceType: 'AIR_CONDITIONER', capabilities: speed }).includes('SET_SPEED'));
+  assert.ok(codes({ deviceType: 'FAN', capabilities: speed }).includes('SET_SPEED'));
+  assert.ok(!codes({ deviceType: 'FAN', capabilities: speed }).includes('SET_FAN'));
+
+  assert.deepEqual(codes({ deviceType: 'TV', capabilities: null }),
+    ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'VOL_UP', 'VOL_DOWN', 'MUTE', 'CH_UP', 'CH_DOWN']);
+  assert.ok(codes({ deviceType: 'DOOR', capabilities: { GATE: ['OPEN'] } }).includes('SET_ANGLE'));
+  assert.ok(!codes({ deviceType: 'CURTAIN', capabilities: { GATE: ['OPEN'] } }).includes('SET_ANGLE'));
+
+  const light = { deviceType: 'LIGHT', capabilities: { POWER: ['TURN_ON'] } };
+  assert.ok(!codes(light).includes('ENABLE_AUTO_LIGHT'));
+  assert.ok(codes({ ...light, currentState: { autoLight: true } }).includes('ENABLE_AUTO_LIGHT'));
+
+  assert.equal(describeActionValue('SET_SPEED', { speed: 2 }), 'số 2');
+  assert.equal(describeActionValue('SET_FAN', { fan: 'mid' }), 'vừa');
+  assert.equal(describeActionValue('SET_MODE', { mode: 'DRY' }), 'hút ẩm');
+  assert.equal(describeActionValue('SET_ANGLE', { angle: 45 }), '45°');
+});
+
 test('LIGHT never shows or allows color adjustment while LED_RGB allows color across /home, /devices, ControlTab, and capability helpers', async () => {
   const { getDeviceCapabilityMap } = loadSource('src/components/device/deviceHelpers.ts');
   const { getDeviceActions } = loadSource('src/components/deviceActionOptions.ts');
