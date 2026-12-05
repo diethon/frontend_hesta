@@ -309,6 +309,7 @@ test('EmergencyFallModal opens the SOS bubble only for an authorized backend inc
       homeId: 'home-a',
       state: 'SUSPECTED_COUNTDOWN',
       incidentType: 'ACCIDENTAL_FALL',
+      countdownRemainingSec: 30,
       roomName: 'Phòng khách',
       confidenceScore: 0.96,
       metrics: { spine_angle: 14, accel_g: 3.1, jerk_g_per_sec: 15, ptt_sec: 0.5 },
@@ -323,6 +324,9 @@ test('EmergencyFallModal opens the SOS bubble only for an authorized backend inc
     assert.equal(findElements(tree, (el) => el.props?.role === 'dialog').length, 0);
     assert.equal(findElements(tree, (el) => el.props?.role === 'heading').length, 0);
     assert.doesNotMatch(html, /role="dialog"|LIVE YOLOv8-POSE HUD|https:\/\/voice\.hesta\.homes\/camera\/video_feed/);
+    assert.match(html, />30s</);
+    harness.intervals.find((interval) => interval.ms === 1000).fn();
+    assert.match(harness.renderHtml(), />29s</);
 
     // 4. Click SOS bubble -> full Emergency SOS modal opens with preserved fall metrics and bubble hides, border remains
     bubbles[0].props.onClick();
