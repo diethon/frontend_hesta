@@ -1,11 +1,12 @@
 import { AlertCircle, Check, Info, TriangleAlert, X } from 'lucide-react';
 import toast, { Toaster, type Toast } from 'react-hot-toast';
 
-type ToastTone = 'success' | 'error' | 'warning' | 'info';
+type ToastTone = 'success' | 'error' | 'alert' | 'warning' | 'info';
 
 const presentation = {
   success: { label: 'Thành công', icon: Check, iconClass: 'bg-success-soft text-mint-hover', borderClass: 'border-l-success' },
   error: { label: 'Có lỗi xảy ra', icon: AlertCircle, iconClass: 'bg-error-soft text-error', borderClass: 'border-l-error' },
+  alert: { label: 'Cảnh báo khẩn', icon: TriangleAlert, iconClass: 'bg-error-soft text-error', borderClass: 'border-l-error' },
   warning: { label: 'Cần chú ý', icon: TriangleAlert, iconClass: 'bg-warning-soft text-text', borderClass: 'border-l-warning' },
   info: { label: 'Thông tin', icon: Info, iconClass: 'bg-info-soft text-primary-hover', borderClass: 'border-l-info' },
 } as const;
@@ -15,8 +16,8 @@ export function ToastCard({ item, tone, message, detail }: { item: Toast; tone: 
   const Icon = style.icon;
   return (
     <div
-      role={tone === 'error' ? 'alert' : 'status'}
-      aria-live={tone === 'error' ? 'assertive' : 'polite'}
+      role={tone === 'error' || tone === 'alert' ? 'alert' : 'status'}
+      aria-live={tone === 'error' || tone === 'alert' ? 'assertive' : 'polite'}
       data-visible={item.visible}
       className={`hesta-toast pointer-events-auto flex w-72 items-start gap-3 rounded-2xl border border-l-4 border-line bg-surface p-4 shadow-float sm:w-96 ${style.borderClass}`}
     >
