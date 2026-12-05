@@ -122,10 +122,10 @@ export async function startEdgeAudioCapture(
     throw new Error('NOT_SUPPORTED');
   }
 
-  const maxSilenceMs = options.maxSilenceMs ?? 700;
+  const maxSilenceMs = options.maxSilenceMs ?? 750;
   const noSpeechTimeoutMs = options.noSpeechTimeoutMs ?? 5500;
   const maxDurationMs = options.maxDurationMs ?? 10000;
-  const prerollMs = options.prerollMs ?? 350;
+  const prerollMs = options.prerollMs ?? 800;
 
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
@@ -143,19 +143,20 @@ export async function startEdgeAudioCapture(
   }
 
   const source = audioCtx.createMediaStreamSource(stream);
-  const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+  // 2048 mẫu (~42.6ms @ 48kHz) giúp phát hiện âm tiết đầu câu nhạy gấp đôi so với 4096
+  const processor = audioCtx.createScriptProcessor(2048, 1, 1);
   const silentGain = audioCtx.createGain();
   silentGain.gain.value = 0;
 
   const inputSampleRate = audioCtx.sampleRate || 48000;
-  const chunkDurationMs = (4096 / inputSampleRate) * 1000;
-  const maxPrerollChunks = Math.max(1, Math.ceil(prerollMs / chunkDurationMs));
+  const chunkDurationMs = (2048 / inputSampleRate) * 1000;
+  const maxPrerollChunks = Math.max(2, Math.ceil(prerollMs / chunkDurationMs));
 
   const prerollChunks: Float32Array[] = [];
   const speechChunks: Float32Array[] = [];
   let calibrationRmsSum = 0;
   let calibrationCount = 0;
-  let speechThreshold = 0.018;
+  let speechThreshold = 0.011;
   let hasSpeech = false;
   let speechMs = 0;
   let silenceMs = 0;
@@ -220,12 +221,13 @@ export async function startEdgeAudioCapture(
     const rms = computeRms(copy);
     totalElapsedMs += chunkDurationMs;
 
-    // Hiệu chỉnh sàn nhiễu phòng nhẹ trong ~180ms đầu (chỉ khi chưa phát hiện tiếng nói lớn)
-    if (!hasSpeech && calibrationCount < 2 && rms < 0.03) {
+    // Hiệu chỉnh sàn nhiễu phòng nhẹ chỉ trên khung thật sự yên tĩnh (< 0.015)
+    // để âm tiết "bật"/"tắt" nói nhẹ đầu câu không bị hiểu nhầm là tiếng ồn nền
+    if (!hasSpeech && calibrationCount < 3 && rms < 0.015) {
       calibrationRmsSum += rms;
       calibrationCount += 1;
       const noiseFloor = calibrationRmsSum / calibrationCount;
-      speechThreshold = Math.min(0.05, Math.max(0.014, noiseFloor * 2.5));
+      speechThreshold = Math.min(0.032, Math.max(0.009, noiseFloor * 1.9));
     }
 
     if (!hasSpeech) {

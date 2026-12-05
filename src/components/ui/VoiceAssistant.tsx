@@ -1,5 +1,19 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import {
+  AlertCircle,
+  Check,
+  Loader2,
+  Lock,
+  Mic,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  Volume2,
+  VolumeX,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import { useAppSelector } from '../../store/hooks';
 import { selectCurrentHomeId, selectCurrentUser } from '../../store/selectors';
 import {
@@ -15,7 +29,7 @@ import type { VoiceCommandResponse, SubCommandResult } from '../../services/voic
 import { startEdgeAudioCapture, type EdgeAudioRecorderHandle } from '../../services/webAudioRecorder';
 
 /* ── Trạng thái voice ── */
-type VoiceState = 'idle' | 'listening' | 'processing' | 'success' | 'error';
+type VoiceState = 'idle' | 'preparing' | 'listening' | 'processing' | 'success' | 'error';
 
 /* ── Kiểm tra trình duyệt hỗ trợ Web Speech API ── */
 // Guarded so importing this module outside a browser (Node tests) does not throw.
@@ -27,7 +41,6 @@ interface VoiceResult {
   success: boolean;
   message: string;
   transcript: string;
-  durationMs: number;
   errorCode?: string | null;
   status?: string | null;
   subCommands?: SubCommandResult[];
@@ -139,30 +152,9 @@ function formatVoiceNetworkError(err: any): string {
   return raw;
 }
 
-/* ── MicIcon ── */
-const MicIcon: React.FC<{ active?: boolean; className?: string }> = ({ active, className = 'h-5 w-5' }) => (
-  <svg
-    aria-hidden="true"
-    className={`${className} transition-colors ${active ? 'text-white' : ''}`}
-    fill="none"
-    viewBox="0 0 24 24"
-    stroke="currentColor"
-    strokeWidth="2"
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3Z"
-    />
-    <path strokeLinecap="round" strokeLinejoin="round" d="M19 10v2a7 7 0 0 1-14 0v-2" />
-    <line x1="12" y1="19" x2="12" y2="23" strokeLinecap="round" />
-    <line x1="8" y1="23" x2="16" y2="23" strokeLinecap="round" />
-  </svg>
-);
-
 /* ── WaveformBars khi đang nghe ── */
 const WaveformBars: React.FC = () => (
-  <div className="voice-waveform flex items-center gap-[4px] h-7">
+  <div className="voice-waveform flex items-center gap-[4px] h-7" aria-hidden="true">
     {[...Array(5)].map((_, i) => (
       <span
         key={i}
@@ -174,43 +166,6 @@ const WaveformBars: React.FC = () => (
       />
     ))}
   </div>
-);
-
-/* ── StatusIcon ── */
-const StatusIcon: React.FC<{ state: VoiceState }> = ({ state }) => {
-  if (state === 'success') {
-    return (
-      <svg className="h-8 w-8 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-      </svg>
-    );
-  }
-  if (state === 'error') {
-    return (
-      <svg className="h-8 w-8 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-      </svg>
-    );
-  }
-  return null;
-};
-
-/* ── VolumeIcon (Speaker) ── */
-const VolumeIcon: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => (
-  <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
-    <path strokeLinecap="round" strokeLinejoin="round" d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-    <path strokeLinecap="round" strokeLinejoin="round" d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-  </svg>
-);
-
-/* ── VolumeMuteIcon (Speaker Muted) ── */
-const VolumeMuteIcon: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => (
-  <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
-    <line x1="23" y1="9" x2="17" y2="15" strokeLinecap="round" />
-    <line x1="17" y1="9" x2="23" y2="15" strokeLinecap="round" />
-  </svg>
 );
 
 const DEFAULT_QUICK_COMMANDS = [
@@ -538,7 +493,6 @@ export const VoiceAssistantButton: React.FC = () => {
         success: resp.success,
         message: resp.message,
         transcript: finalTranscript,
-        durationMs: resp.totalDurationMs,
         errorCode: resp.errorCode,
         status: resp.status,
         subCommands: resp.subCommands,
@@ -549,7 +503,7 @@ export const VoiceAssistantButton: React.FC = () => {
       setResult(voiceResult);
       setVoiceState(resp.success ? 'success' : 'error');
       if (finalTranscript) {
-        setHistory((prev) => [voiceResult, ...prev.filter((h) => h.transcript !== finalTranscript)].slice(0, 8));
+        setHistory((prev) => [voiceResult, ...prev.filter((h) => h.transcript !== finalTranscript)].slice(0, 6));
       }
 
       if (resp.message) {
@@ -583,7 +537,6 @@ export const VoiceAssistantButton: React.FC = () => {
         success: false,
         message: friendlyMsg,
         transcript: fallbackTranscript,
-        durationMs: 0,
         errorCode: errCode,
         status: 'ERROR',
         audioPayload: fallbackAudio,
@@ -594,7 +547,7 @@ export const VoiceAssistantButton: React.FC = () => {
       setResult(voiceResult);
       setVoiceState('error');
       if (fallbackTranscript) {
-        setHistory((prev) => [voiceResult, ...prev.filter((h) => h.transcript !== fallbackTranscript)].slice(0, 8));
+        setHistory((prev) => [voiceResult, ...prev.filter((h) => h.transcript !== fallbackTranscript)].slice(0, 6));
       }
       speakResponse(voiceResult.message, fallbackAudio, errCode);
     },
@@ -656,9 +609,8 @@ export const VoiceAssistantButton: React.FC = () => {
     if (!SpeechRecognition) {
       setResult({
         success: false,
-        message: 'Trình duyệt không hỗ trợ Web Speech API. Vui lòng dùng Chrome hoặc Edge.',
+        message: 'Trình duyệt không hỗ trợ nhận diện giọng nói. Vui lòng dùng Chrome hoặc Edge.',
         transcript: '',
-        durationMs: 0,
       });
       setVoiceState('error');
       return;
@@ -699,23 +651,20 @@ export const VoiceAssistantButton: React.FC = () => {
       if (event.error === 'no-speech') {
         setResult({
           success: false,
-          message: 'Không nhận ra giọng nói. Vui lòng bấm mic và thử lại.',
+          message: 'Không nghe thấy giọng nói. Vui lòng nhấn micro và thử lại.',
           transcript: '',
-          durationMs: 0,
         });
       } else if (event.error === 'not-allowed') {
         setResult({
           success: false,
           message: 'Microphone bị chặn. Vui lòng cấp quyền truy cập microphone trên thanh địa chỉ trình duyệt.',
           transcript: '',
-          durationMs: 0,
         });
       } else {
         setResult({
           success: false,
-          message: `Lỗi nhận dạng: ${event.error}`,
+          message: 'Không thể nhận diện giọng nói lúc này. Vui lòng thử lại.',
           transcript: '',
-          durationMs: 0,
         });
       }
       setVoiceState('error');
@@ -737,12 +686,14 @@ export const VoiceAssistantButton: React.FC = () => {
   /* ── Luồng Edge AI STT mặc định: ghi âm WAV 16kHz cục bộ → Sherpa-ONNX Zipformer VI trên server ── */
   const startEdgeAudioListening = useCallback(async () => {
     const captureReqId = activeRequestIdRef.current;
+    setVoiceState('preparing');
+    setTranscript('');
     try {
       const handle = await startEdgeAudioCapture({
-        maxSilenceMs: 700,
+        maxSilenceMs: 750,
         noSpeechTimeoutMs: 5500,
         maxDurationMs: 10000,
-        prerollMs: 350,
+        prerollMs: 800,
       });
 
       if (activeRequestIdRef.current !== captureReqId) {
@@ -752,7 +703,6 @@ export const VoiceAssistantButton: React.FC = () => {
 
       recorderRef.current = handle;
       setVoiceState('listening');
-      setTranscript('');
 
       const capture = await handle.result;
       if (recorderRef.current === handle) {
@@ -764,9 +714,8 @@ export const VoiceAssistantButton: React.FC = () => {
       if (!capture.wavBlob || capture.reason === 'no-speech') {
         setResult({
           success: false,
-          message: 'Không nhận ra giọng nói. Vui lòng bấm mic và thử lại.',
+          message: 'Không nghe thấy giọng nói. Vui lòng nhấn micro và thử lại.',
           transcript: '',
-          durationMs: 0,
         });
         setVoiceState('error');
         return;
@@ -780,21 +729,18 @@ export const VoiceAssistantButton: React.FC = () => {
           success: false,
           message: 'Microphone bị chặn. Vui lòng cấp quyền truy cập microphone trên thanh địa chỉ trình duyệt.',
           transcript: '',
-          durationMs: 0,
         });
       } else if (errName === 'NOT_SUPPORTED') {
         setResult({
           success: false,
           message: 'Trình duyệt không hỗ trợ ghi âm microphone (cần HTTPS hoặc localhost).',
           transcript: '',
-          durationMs: 0,
         });
       } else {
         setResult({
           success: false,
-          message: `Không thể mở microphone: ${errName || 'Lỗi thiết bị'}`,
+          message: 'Không thể mở microphone. Vui lòng kiểm tra thiết bị thu âm và thử lại.',
           transcript: '',
-          durationMs: 0,
         });
       }
       setVoiceState('error');
@@ -841,21 +787,23 @@ export const VoiceAssistantButton: React.FC = () => {
     }
   }, []);
 
-  /* ── Mở modal & tự động kích hoạt mic ── */
+  /* ── Mở modal & kích hoạt mic ngay lập tức (không trễ 200ms để tránh cắt mất từ đầu) ── */
   const handleOpen = () => {
     unlockAudioPlayer();
     setIsOpen(true);
-    setVoiceState('idle');
     setTranscript('');
     setResult(null);
-    // Bắt đầu nhận diện ngay khi người dùng nhấn nút mic trên navbar (health check chạy trong useEffect[isOpen])
-    setTimeout(() => {
-      startListening();
-    }, 200);
+    startListening();
   };
 
   /* ── Không hiện nút nếu không có home ── */
   if (!currentHomeId || !user) return null;
+
+  const isOfflineError =
+    result?.errorCode === 'DEVICE_OFFLINE' ||
+    result?.errorCode === 'GATEWAY_DISCONNECTED' ||
+    result?.errorCode === 'CONNECTION_ERROR';
+  const isAuthError = result?.errorCode === 'ACCESS_DENIED' || result?.errorCode === 'UNAUTHORIZED';
 
   return (
     <>
@@ -868,262 +816,239 @@ export const VoiceAssistantButton: React.FC = () => {
         className={`relative flex h-11 w-11 items-center justify-center rounded-2xl border border-line bg-surface text-icon shadow-soft transition-all hover:bg-sidebar-hover hover:text-primary-hover hover:scale-105 active:scale-95 ${
           isOpen ? 'ring-2 ring-primary ring-offset-2 ring-offset-surface' : ''
         }`}
-        title="Điều khiển bằng giọng nói"
+        title="Trợ lý giọng nói"
       >
-        <MicIcon />
+        <Mic className="h-5 w-5" aria-hidden="true" />
       </button>
 
       {/* ── Voice Modal Overlay mount ngoài body qua createPortal ── */}
       {isOpen &&
         createPortal(
           <div
-            className="voice-overlay fixed inset-0 z-[99999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto"
+            className="voice-overlay fixed inset-0 z-[99999] flex items-end justify-center bg-text/25 backdrop-blur-sm p-3 sm:items-center sm:p-4 overflow-y-auto"
             onClick={handleClose}
           >
             <div
               ref={modalRef}
-              className="voice-modal relative w-full max-w-lg my-auto rounded-3xl bg-surface border border-line shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Trợ lý giọng nói HESTA"
+              className="voice-modal relative w-full max-w-md my-auto rounded-3xl border border-line bg-surface text-text shadow-float overflow-hidden flex flex-col max-h-[88vh]"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
-              <div className="flex items-center justify-between px-6 py-4 border-b border-line bg-sidebar/50">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary shadow-sm">
-                    <MicIcon className="h-5 w-5" />
+              <div className="flex items-center justify-between px-5 py-4 border-b border-line/80 bg-surface">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-info-soft text-primary-hover">
+                    <Sparkles className="h-5 w-5" aria-hidden="true" />
                   </div>
-                  <div>
-                    <h2 className="text-base font-bold text-text">Trợ lý giọng nói HESTA</h2>
-                    <p className="text-xs text-muted">Điều khiển thiết bị thông minh bằng giọng nói</p>
+                  <div className="min-w-0">
+                    <h2 className="text-[15px] font-semibold leading-tight text-text truncate">
+                      Trợ lý HESTA
+                    </h2>
+                    <p className="text-xs text-muted truncate mt-0.5">
+                      Điều khiển ngôi nhà bằng giọng nói
+                    </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
-                  {serviceOnline !== null && (
-                    <span
-                      className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border ${
-                        serviceOnline
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-rose-50 text-rose-600 border-rose-200'
-                      }`}
-                    >
-                      <span
-                        className={`h-2 w-2 rounded-full ${
-                          serviceOnline ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
-                        }`}
-                      />
-                      {serviceOnline ? 'Online' : 'Offline'}
-                    </span>
-                  )}
-                  {/* TTS Voice Feedback Toggle Button */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {/* Bật/tắt giọng đọc phản hồi */}
                   <button
                     type="button"
                     onClick={toggleTts}
-                    className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border transition-all ${
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors ${
                       ttsEnabled
-                        ? 'bg-primary/10 text-primary border-primary/20 hover:bg-primary/20'
-                        : 'bg-surface text-muted border-line hover:bg-line'
+                        ? 'border-line bg-info-soft/70 text-primary-hover hover:bg-info-soft'
+                        : 'border-line bg-surface text-muted hover:bg-sidebar-hover hover:text-text'
                     }`}
-                    title={
-                      ttsEnabled
-                        ? 'Giọng phản hồi: Đang BẬT (Click để tắt)'
-                        : 'Giọng phản hồi: Đang TẮT (Click để bật)'
-                    }
-                    aria-label="Bật hoặc tắt giọng phản hồi"
+                    title={ttsEnabled ? 'Tắt giọng đọc phản hồi' : 'Bật giọng đọc phản hồi'}
+                    aria-label={ttsEnabled ? 'Tắt giọng đọc phản hồi' : 'Bật giọng đọc phản hồi'}
                   >
                     {ttsEnabled ? (
-                      <>
-                        <VolumeIcon className={`h-3.5 w-3.5 ${isSpeaking ? 'animate-bounce text-primary' : ''}`} />
-                        <span>{isSpeaking ? 'Đang đọc...' : 'Voice'}</span>
-                      </>
+                      <Volume2
+                        className={`h-4 w-4 ${isSpeaking ? 'animate-pulse text-primary-hover' : ''}`}
+                        aria-hidden="true"
+                      />
                     ) : (
-                      <>
-                        <VolumeMuteIcon className="h-3.5 w-3.5 text-muted" />
-                        <span>Mute</span>
-                      </>
+                      <VolumeX className="h-4 w-4" aria-hidden="true" />
                     )}
+                    <span className="hidden sm:inline">
+                      {ttsEnabled ? (isSpeaking ? 'Đang nói' : 'Âm thanh') : 'Đã tắt tiếng'}
+                    </span>
                   </button>
+
                   <button
                     type="button"
                     onClick={handleClose}
-                    className="flex h-8 w-8 items-center justify-center rounded-xl text-muted hover:bg-line hover:text-text transition-colors"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl text-muted hover:bg-sidebar-hover hover:text-text transition-colors"
                     aria-label="Đóng"
                   >
-                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                    </svg>
+                    <X className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
               </div>
 
               {/* Body */}
-              <div className="px-6 py-6 overflow-y-auto custom-scrollbar flex-1 space-y-5">
-                {/* Central Mic Button */}
-                <div className="flex flex-col items-center justify-center pt-2">
+              <div className="px-5 py-6 overflow-y-auto custom-scrollbar flex-1 space-y-5">
+                {/* Chỉ hiện cảnh báo nhẹ khi trợ lý thật sự mất kết nối */}
+                {serviceOnline === false && (
+                  <div className="flex items-center gap-2.5 rounded-2xl border border-warning/40 bg-warning-soft px-3.5 py-2.5 text-xs font-medium text-text">
+                    <WifiOff className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+                    <span>Không thể kết nối tới trợ lý giọng nói. Vui lòng kiểm tra thiết bị trung tâm.</span>
+                  </div>
+                )}
+
+                {/* Khu vực Micro trung tâm */}
+                <div className="flex flex-col items-center justify-center pt-1 pb-1">
                   <div className="relative flex items-center justify-center">
-                    {/* Pulsing ripples when listening */}
                     {voiceState === 'listening' && (
                       <>
-                        <span className="absolute h-28 w-28 rounded-full bg-rose-500/20 animate-ping pointer-events-none" />
-                        <span className="absolute h-32 w-32 rounded-full border-2 border-rose-400/40 animate-pulse pointer-events-none" />
+                        <span className="absolute h-28 w-28 rounded-full bg-primary/20 animate-ping pointer-events-none" />
+                        <span className="absolute h-32 w-32 rounded-full border-2 border-primary/30 animate-pulse pointer-events-none" />
                       </>
+                    )}
+                    {voiceState === 'preparing' && (
+                      <span className="absolute h-24 w-24 rounded-full border-2 border-primary/30 animate-pulse pointer-events-none" />
                     )}
 
                     <button
                       type="button"
                       onClick={voiceState === 'listening' ? stopListening : startListening}
-                      disabled={voiceState === 'processing'}
-                      aria-label="Nhấn để thu âm"
-                      className={`relative flex h-24 w-24 items-center justify-center rounded-full shadow-lg transition-all duration-300 focus:outline-none ${
+                      disabled={voiceState === 'processing' || voiceState === 'preparing'}
+                      aria-label={voiceState === 'listening' ? 'Dừng và gửi lệnh' : 'Nhấn để nói'}
+                      className={`relative flex h-20 w-20 items-center justify-center rounded-full shadow-lg transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
                         voiceState === 'listening'
-                          ? 'bg-rose-500 text-white shadow-rose-500/40 scale-105'
-                          : voiceState === 'processing'
-                            ? 'bg-amber-500 text-white shadow-amber-500/30 cursor-wait'
+                          ? 'bg-primary text-white shadow-primary/35 scale-105'
+                          : voiceState === 'preparing' || voiceState === 'processing'
+                            ? 'bg-sidebar-active text-primary-hover shadow-soft cursor-wait'
                             : voiceState === 'success'
-                              ? 'bg-emerald-500 text-white shadow-emerald-500/30'
+                              ? 'bg-mint-hover text-white shadow-mint/30 hover:brightness-95'
                               : voiceState === 'error'
-                                ? 'bg-rose-500 text-white shadow-rose-500/30'
+                                ? 'bg-error text-white shadow-error/30 hover:brightness-95'
                                 : 'bg-primary text-white shadow-primary/30 hover:bg-primary-hover hover:scale-105 active:scale-95'
                       }`}
                     >
                       {voiceState === 'listening' ? (
                         <WaveformBars />
-                      ) : voiceState === 'processing' ? (
-                        <svg className="h-8 w-8 animate-spin" fill="none" viewBox="0 0 24 24">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
-                        </svg>
-                      ) : voiceState === 'success' || voiceState === 'error' ? (
-                        <StatusIcon state={voiceState} />
+                      ) : voiceState === 'preparing' || voiceState === 'processing' ? (
+                        <Loader2 className="h-7 w-7 animate-spin" aria-hidden="true" />
+                      ) : voiceState === 'success' ? (
+                        <Check className="h-8 w-8" strokeWidth={2.5} aria-hidden="true" />
+                      ) : voiceState === 'error' ? (
+                        <AlertCircle className="h-8 w-8" aria-hidden="true" />
                       ) : (
-                        <MicIcon active className="h-9 w-9" />
+                        <Mic className="h-8 w-8" aria-hidden="true" />
                       )}
                     </button>
                   </div>
 
-                  {/* Status label */}
-                  <p className="mt-4 text-sm font-semibold text-text text-center">
-                    {voiceState === 'idle' && 'Nhấn vào micro để nói'}
-                    {voiceState === 'listening' && (
-                      <span className="text-rose-600 animate-pulse font-bold">Đang lắng nghe... hãy nói lệnh</span>
-                    )}
-                    {voiceState === 'processing' && (
-                      <span className="text-amber-600">Đang nhận diện & gửi lệnh...</span>
-                    )}
-                    {voiceState === 'success' && <span className="text-emerald-600 font-bold">Thực thi thành công!</span>}
-                    {voiceState === 'error' && <span className="text-rose-600">Có lỗi, nhấn micro để thử lại</span>}
-                  </p>
+                  {/* Trạng thái gọn gàng, tự nhiên cho người dùng cuối */}
+                  <div className="mt-4 text-center space-y-0.5">
+                    <p className="text-sm font-semibold text-text">
+                      {voiceState === 'idle' && 'Nhấn vào micro để nói'}
+                      {voiceState === 'preparing' && 'Đang mở micro...'}
+                      {voiceState === 'listening' && (
+                        <span className="text-primary-hover">Đang lắng nghe...</span>
+                      )}
+                      {voiceState === 'processing' && 'Đang xử lý yêu cầu...'}
+                      {voiceState === 'success' && 'Đã thực hiện'}
+                      {voiceState === 'error' && 'Chưa thể thực hiện'}
+                    </p>
+                    <p className="text-xs text-muted">
+                      {voiceState === 'listening'
+                        ? 'Hãy nói lệnh rõ ràng, hoặc nhấn micro để gửi ngay'
+                        : voiceState === 'preparing'
+                          ? 'Chờ một giây để sẵn sàng thu âm'
+                          : voiceState === 'error'
+                            ? 'Nhấn micro để thử nói lại'
+                            : voiceState === 'success'
+                              ? 'Nhấn micro để tiếp tục ra lệnh'
+                              : 'Ví dụ: Bật đèn phòng khách, đặt điều hòa 26 độ'}
+                    </p>
+                  </div>
                 </div>
 
-                {/* Transcript */}
+                {/* Câu lệnh người dùng vừa nói */}
                 {transcript && (
-                  <div className="rounded-2xl bg-sidebar-active/60 border border-primary/20 px-4 py-3 text-center">
-                    <p className="text-xs font-semibold text-primary-hover mb-0.5">Bạn vừa nói:</p>
-                    <p className="text-sm font-bold text-text leading-relaxed">"{transcript}"</p>
+                  <div className="rounded-2xl border border-line bg-sidebar/70 px-4 py-3 text-center">
+                    <p className="text-[11px] font-medium text-muted mb-0.5">Bạn vừa nói</p>
+                    <p className="text-sm font-semibold text-text leading-relaxed">“{transcript}”</p>
                   </div>
                 )}
 
-                {/* Result Notification Box */}
+                {/* Phản hồi từ HESTA */}
                 {result && (
                   <div
-                    className={`rounded-2xl px-4 py-3 border transition-all ${
+                    className={`rounded-2xl border px-4 py-3.5 transition-all ${
                       result.success
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                        : result.errorCode === 'DEVICE_OFFLINE'
-                          ? 'bg-amber-50 border-amber-200 text-amber-800'
-                          : result.errorCode === 'ACCESS_DENIED' || result.errorCode === 'UNAUTHORIZED'
-                            ? 'bg-purple-50 border-purple-200 text-purple-800'
-                            : 'bg-rose-50 border-rose-200 text-rose-700'
+                        ? 'border-success/35 bg-success-soft text-text'
+                        : isOfflineError
+                          ? 'border-warning/40 bg-warning-soft text-text'
+                          : 'border-error/35 bg-error-soft text-text'
                     }`}
                   >
-                    <div className="flex items-start gap-2.5 justify-between">
-                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                        <span className="mt-0.5 text-base shrink-0">
-                          {result.success
-                            ? '✅'
-                            : result.errorCode === 'DEVICE_OFFLINE'
-                              ? '🔌'
-                              : result.errorCode === 'ACCESS_DENIED' || result.errorCode === 'UNAUTHORIZED'
-                                ? '🔒'
-                                : '⚠️'}
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-1 flex-wrap">
-                            <span
-                              className={`text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${
-                                result.success
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : result.errorCode === 'DEVICE_OFFLINE'
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : result.errorCode === 'ACCESS_DENIED' || result.errorCode === 'UNAUTHORIZED'
-                                      ? 'bg-purple-100 text-purple-800'
-                                      : 'bg-rose-100 text-rose-800'
-                              }`}
-                            >
-                              {result.success
-                                ? 'Thành công'
-                                : result.errorCode === 'DEVICE_OFFLINE'
-                                  ? 'Chưa kết nối / Ngoại tuyến'
-                                  : result.errorCode === 'ACCESS_DENIED' || result.errorCode === 'UNAUTHORIZED'
-                                    ? 'Không có quyền'
-                                    : result.errorCode === 'GATEWAY_DISCONNECTED'
-                                      ? 'Lỗi Gateway MQTT'
-                                      : 'Thất bại'}
-                            </span>
-                          </div>
-                          <p className="text-sm font-medium leading-relaxed">{result.message}</p>
-                          {result.durationMs > 0 && (
-                            <p className="mt-1 text-xs opacity-75 font-mono">
-                              ⚡ Phản hồi: {Math.round(result.durationMs)}ms
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                      {/* Replay TTS button */}
+                    <div className="flex items-start gap-3">
+                      <span
+                        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl ${
+                          result.success
+                            ? 'bg-surface text-emerald-600'
+                            : isOfflineError
+                              ? 'bg-surface text-amber-600'
+                              : 'bg-surface text-rose-500'
+                        }`}
+                      >
+                        {result.success ? (
+                          <Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
+                        ) : isOfflineError ? (
+                          <WifiOff className="h-4 w-4" aria-hidden="true" />
+                        ) : isAuthError ? (
+                          <Lock className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <AlertCircle className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </span>
+
+                      <p className="flex-1 min-w-0 text-sm font-medium leading-relaxed pt-0.5">
+                        {result.message}
+                      </p>
+
                       <button
                         type="button"
                         onClick={() => {
                           unlockAudioPlayer();
                           speakResponse(result.message, result.audioPayload, result.errorCode);
                         }}
-                        className={`p-1.5 rounded-xl border transition-all shrink-0 ${
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-colors ${
                           isSpeaking
-                            ? 'bg-primary text-white border-primary shadow-sm animate-pulse'
-                            : 'bg-surface border-line text-muted hover:text-text hover:bg-line'
+                            ? 'border-primary bg-primary text-white animate-pulse'
+                            : 'border-line bg-surface text-muted hover:text-primary-hover hover:bg-sidebar-hover'
                         }`}
-                        title="Nghe lại câu phản hồi"
-                        aria-label="Nghe lại câu phản hồi"
+                        title="Nghe lại phản hồi"
+                        aria-label="Nghe lại phản hồi"
                       >
-                        <VolumeIcon className="h-4 w-4" />
+                        <Volume2 className="h-4 w-4" aria-hidden="true" />
                       </button>
                     </div>
 
-                    {/* Sub-commands visual breakdown (for compound commands) */}
+                    {/* Chi tiết lệnh ghép (nhiều thiết bị) */}
                     {result.subCommands && result.subCommands.length > 1 && (
-                      <div className="mt-3 pt-2.5 border-t border-black/5 dark:border-white/5 space-y-1.5">
-                        <p className="text-[11px] font-semibold opacity-75">Chi tiết từng thiết bị:</p>
+                      <div className="mt-3 pt-2.5 border-t border-line/60 space-y-1.5">
                         {result.subCommands.map((sub, idx) => (
                           <div
                             key={idx}
-                            className={`flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg border ${
-                              sub.success
-                                ? 'bg-emerald-100/60 border-emerald-200/80 text-emerald-900'
-                                : sub.errorCode === 'DEVICE_OFFLINE'
-                                  ? 'bg-amber-100/60 border-amber-200/80 text-amber-900'
-                                  : sub.errorCode === 'ACCESS_DENIED' || sub.errorCode === 'UNAUTHORIZED'
-                                    ? 'bg-purple-100/60 border-purple-200/80 text-purple-900'
-                                    : 'bg-rose-100/60 border-rose-200/80 text-rose-900'
-                            }`}
+                            className="flex items-center gap-2 rounded-xl bg-surface/80 px-3 py-1.5 text-xs text-text"
                           >
-                            <span className="font-medium truncate mr-2">{sub.message}</span>
-                            <span className="text-[10px] font-bold shrink-0 uppercase tracking-wider">
-                              {sub.success
-                                ? 'OK'
-                                : sub.errorCode === 'DEVICE_OFFLINE'
-                                  ? 'Offline'
-                                  : sub.errorCode === 'ACCESS_DENIED' || sub.errorCode === 'UNAUTHORIZED'
-                                    ? 'Không có quyền'
-                                    : 'Lỗi'}
-                            </span>
+                            <span
+                              className={`h-2 w-2 shrink-0 rounded-full ${
+                                sub.success
+                                  ? 'bg-emerald-500'
+                                  : sub.errorCode === 'DEVICE_OFFLINE'
+                                    ? 'bg-amber-500'
+                                    : 'bg-rose-500'
+                              }`}
+                            />
+                            <span className="truncate font-medium">{sub.message}</span>
                           </div>
                         ))}
                       </div>
@@ -1131,9 +1056,9 @@ export const VoiceAssistantButton: React.FC = () => {
                   </div>
                 )}
 
-                {/* Quick suggestions */}
+                {/* Gợi ý lệnh nhanh */}
                 <div>
-                  <p className="text-xs font-semibold text-muted mb-2">Lệnh mẫu (click để chạy thử):</p>
+                  <p className="text-xs font-semibold text-muted mb-2.5">Gợi ý nhanh</p>
                   <div className="flex flex-wrap gap-2">
                     {quickCommands.map((cmd) => (
                       <button
@@ -1143,69 +1068,57 @@ export const VoiceAssistantButton: React.FC = () => {
                           unlockAudioPlayer();
                           sendCommand(cmd);
                         }}
-                        className="rounded-xl px-3 py-1.5 text-xs font-medium border border-line bg-surface text-text hover:bg-sidebar-hover hover:border-primary/40 hover:text-primary-hover transition-all active:scale-95"
+                        className="rounded-full border border-line bg-app px-3.5 py-1.5 text-xs font-medium text-text hover:border-primary/50 hover:bg-info-soft hover:text-primary-hover transition-colors active:scale-[0.98]"
                       >
-                        "{cmd}"
+                        {cmd}
                       </button>
                     ))}
                   </div>
                 </div>
 
-                {/* History */}
+                {/* Lệnh gần đây */}
                 {history.length > 0 && (
-                  <div className="border-t border-line pt-3">
+                  <div className="border-t border-line/80 pt-4">
                     <div className="flex items-center justify-between mb-2">
-                      <p className="text-xs font-semibold text-muted">Lịch sử gần đây:</p>
+                      <p className="text-xs font-semibold text-muted">Gần đây</p>
                       <button
                         type="button"
                         onClick={() => setHistory([])}
-                        className="text-[11px] text-muted hover:text-rose-500 font-medium transition-colors"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-rose-500 transition-colors"
                       >
-                        Xóa lịch sử
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Xóa</span>
                       </button>
                     </div>
-                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                    <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
                       {history.map((item, idx) => (
-                        <div
+                        <button
                           key={idx}
+                          type="button"
                           onClick={() => {
                             unlockAudioPlayer();
                             sendCommand(item.transcript);
                           }}
-                          title="Click để chạy lại lệnh này"
-                          className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs bg-sidebar/50 hover:bg-sidebar-hover cursor-pointer border border-transparent hover:border-primary/20 transition-all"
+                          title="Thực hiện lại lệnh này"
+                          className="group w-full flex items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-xs bg-sidebar/40 hover:bg-sidebar-hover transition-colors"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
+                          <span className="flex items-center gap-2.5 min-w-0">
                             <span
                               className={`h-2 w-2 rounded-full shrink-0 ${
-                                item.success ? 'bg-emerald-500' : 'bg-rose-500'
+                                item.success ? 'bg-emerald-500' : 'bg-rose-400'
                               }`}
                             />
-                            <span className="font-medium text-text truncate">"{item.transcript}"</span>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {item.durationMs > 0 && (
-                              <span className="text-[11px] font-mono text-muted">
-                                {Math.round(item.durationMs)}ms
-                              </span>
-                            )}
-                            <span
-                              className={`font-bold ${item.success ? 'text-emerald-600' : 'text-rose-500'}`}
-                            >
-                              {item.success ? '✓' : '✗'}
-                            </span>
-                          </div>
-                        </div>
+                            <span className="font-medium text-text truncate">{item.transcript}</span>
+                          </span>
+                          <RotateCcw
+                            className="h-3.5 w-3.5 shrink-0 text-muted opacity-0 group-hover:opacity-100 transition-opacity"
+                            aria-hidden="true"
+                          />
+                        </button>
                       ))}
                     </div>
                   </div>
                 )}
-              </div>
-
-              {/* Footer */}
-              <div className="px-6 py-3 border-t border-line bg-sidebar/30 flex items-center justify-between text-xs text-muted">
-                <span>Nhấn ESC hoặc click ra ngoài để đóng</span>
-                <span className="font-semibold text-primary">HESTA AI</span>
               </div>
             </div>
           </div>,
