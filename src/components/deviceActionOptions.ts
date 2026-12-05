@@ -23,19 +23,91 @@ export const actionOptions: ActionOption[] = [
   { code: 'SET_STATE', label: 'Đặt trạng thái nâng cao', valueKind: 'json', valueLabel: 'Trạng thái (JSON)', defaultValue: '' },
 ];
 
+// Automation-only commands (scene and twin keep their own lists); values match the firmware.
+const automationOnlyOptions: ActionOption[] = [
+  { code: 'SET_FAN', label: 'Đặt tốc độ quạt', valueKind: 'text', valueLabel: 'Tốc độ quạt', parameterKey: 'fan', defaultValue: 'AUTO' },
+  { code: 'SET_ANGLE', label: 'Đặt góc mở', valueKind: 'number', valueLabel: 'Góc mở (°)', parameterKey: 'angle', defaultValue: '90' },
+  { code: 'VOL_UP', label: 'Tăng âm lượng', valueKind: 'none', defaultValue: '' },
+  { code: 'VOL_DOWN', label: 'Giảm âm lượng', valueKind: 'none', defaultValue: '' },
+  { code: 'MUTE', label: 'Tắt / mở tiếng', valueKind: 'none', defaultValue: '' },
+  { code: 'CH_UP', label: 'Kênh tiếp theo', valueKind: 'none', defaultValue: '' },
+  { code: 'CH_DOWN', label: 'Kênh trước', valueKind: 'none', defaultValue: '' },
+  { code: 'ENABLE_AUTO_LIGHT', label: 'Bật tự sáng khi có người', valueKind: 'none', defaultValue: '' },
+  { code: 'DISABLE_AUTO_LIGHT', label: 'Tắt tự sáng khi có người', valueKind: 'none', defaultValue: '' },
+];
+
+/** Label for any command, including the automation-only ones. */
+export function actionLabel(code: string): string {
+  return [...actionOptions, ...automationOnlyOptions].find((o) => o.code === code)?.label ?? code;
+}
+
+/** Scenes store one plain value per command; this is the parameter it stands for. */
+export const SCENE_VALUE_KEY: Record<string, string> = {
+  SET_BRIGHTNESS: 'level',
+  SET_TEMPERATURE: 'temperature',
+  SET_SPEED: 'speed',
+  SET_FAN: 'fan',
+  SET_MODE: 'mode',
+  SET_ANGLE: 'angle',
+};
+
+/** Fan firmware takes speed 1–3, not a percentage. */
+export const FAN_SPEED_LEVELS = [
+  { value: 1, label: 'Số 1' },
+  { value: 2, label: 'Số 2' },
+  { value: 3, label: 'Số 3' },
+];
+
+/** Daikin AC firmware: SET_FAN { fan } and SET_MODE { mode }. */
+export const AC_FAN_SPEEDS = [
+  { value: 'AUTO', label: 'Tự động' },
+  { value: 'QUIET', label: 'Êm' },
+  { value: 'LOW', label: 'Thấp' },
+  { value: 'MID', label: 'Vừa' },
+  { value: 'HIGH', label: 'Cao' },
+  { value: 'TURBO', label: 'Turbo' },
+];
+
+export const AC_MODES = [
+  { value: 'COOL', label: 'Làm mát' },
+  { value: 'HEAT', label: 'Sưởi' },
+  { value: 'DRY', label: 'Hút ẩm' },
+  { value: 'FAN', label: 'Quạt' },
+];
+
+/** The chosen value in words, e.g. "số 2", "tự động", "45°"; '' when the command has none. */
+export function describeActionValue(code: string, parameters?: Record<string, unknown>): string {
+  const p = parameters ?? {};
+  const pick = (list: { value: string | number; label: string }[], v: unknown) =>
+    list.find((o) => String(o.value) === String(v).toUpperCase())?.label.toLowerCase() ?? String(v ?? '');
+  switch (code) {
+    case 'SET_BRIGHTNESS': return `${p.level ?? p.brightness ?? 50}%`;
+    case 'SET_TEMPERATURE': return `${p.temperature ?? 26}°C`;
+    case 'SET_SPEED': return `số ${p.speed ?? 2}`;
+    case 'SET_FAN': return pick(AC_FAN_SPEEDS, p.fan ?? 'AUTO');
+    case 'SET_MODE': return pick(AC_MODES, p.mode ?? 'COOL');
+    case 'SET_ANGLE': return `${p.angle ?? 90}°`;
+    default: return '';
+  }
+}
+
 const defaultActionsByDeviceType: Record<string, string[]> = {
   LIGHT: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_BRIGHTNESS'],
   LED: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_BRIGHTNESS'],
   LED_RGB: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_BRIGHTNESS', 'SET_RGB', 'SET_COLOR'],
   FAN: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_SPEED'],
-  AC: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_TEMPERATURE', 'SET_MODE', 'SET_SPEED'],
-  AIR_CONDITIONER: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_TEMPERATURE', 'SET_MODE', 'SET_SPEED'],
+  AC: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_TEMPERATURE', 'SET_MODE', 'SET_FAN'],
+  AIR_CONDITIONER: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_TEMPERATURE', 'SET_MODE', 'SET_FAN'],
+  TV: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'VOL_UP', 'VOL_DOWN', 'MUTE', 'CH_UP', 'CH_DOWN'],
   SOCKET: ['TURN_ON', 'TURN_OFF', 'TOGGLE'],
   SMART_PLUG: ['TURN_ON', 'TURN_OFF', 'TOGGLE'],
+  // Firmware reports the pump as PUMP; the catalog calls it WATER_PUMP.
+  WATER_PUMP: ['TURN_ON', 'TURN_OFF', 'TOGGLE'],
+  PUMP: ['TURN_ON', 'TURN_OFF', 'TOGGLE'],
   GATE: ['OPEN', 'CLOSE', 'STOP'],
   GATE_MOTOR: ['OPEN', 'CLOSE', 'STOP'],
   ROLLING_DOOR: ['OPEN', 'CLOSE', 'STOP'],
-  DOOR: ['OPEN', 'CLOSE', 'STOP'],
+  DOOR: ['OPEN', 'CLOSE', 'STOP', 'SET_ANGLE'],
   CURTAIN: ['OPEN', 'CLOSE', 'STOP'],
 };
 
@@ -83,10 +155,16 @@ export function getDeviceActions(device?: DeviceSummary | any): ActionOption[] {
   // Cross-mapping equivalents
   if (allowed.includes('SET_RGB') && !allowed.includes('SET_COLOR')) allowed.push('SET_COLOR');
   if (allowed.includes('SET_COLOR') && !allowed.includes('SET_RGB')) allowed.push('SET_RGB');
-  if (allowed.includes('SET_FAN') && !allowed.includes('SET_SPEED')) allowed.push('SET_SPEED');
-  if (allowed.includes('SET_SPEED') && !allowed.includes('SET_FAN')) allowed.push('SET_FAN');
+  const type = (device.deviceType || '').trim().toUpperCase();
+  const fanSpeed = allowed.some((a) => ['SET_SPEED', 'SET_FAN'].includes(a.trim().toUpperCase()));
+  // The AC firmware only knows SET_FAN (AUTO/LOW/…); a fan only SET_SPEED (1–3). Offer exactly one.
+  allowed = allowed.filter((a) => !['SET_SPEED', 'SET_FAN'].includes(a.trim().toUpperCase()));
+  if (fanSpeed) allowed.push(isAcDevice(device) ? 'SET_FAN' : 'SET_SPEED');
+  // Only the servo door takes an angle; only the garage light reports autoLight.
+  if (type === 'DOOR') allowed.push('SET_ANGLE');
+  if (device.currentState?.autoLight !== undefined) allowed.push('ENABLE_AUTO_LIGHT', 'DISABLE_AUTO_LIGHT');
   allowed.push('SET_STATE');
 
   const allowedSet = new Set(allowed.map((v) => v.trim().toUpperCase()));
-  return actionOptions.filter((option) => allowedSet.has(option.code));
+  return [...actionOptions, ...automationOnlyOptions].filter((option) => allowedSet.has(option.code));
 }

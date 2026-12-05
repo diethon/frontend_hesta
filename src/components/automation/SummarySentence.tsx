@@ -5,6 +5,7 @@ import type { DeviceSummary } from '../../types/automation';
 import type { SceneResponse } from '../../types/scene';
 import { DELAY_ACTION } from '../../types/automation';
 import { formatDuration } from './ruleTiming';
+import { describeActionValue } from '../deviceActionOptions';
 
 export interface SummaryCondition {
   deviceId?: string;
@@ -129,12 +130,8 @@ export const SummarySentence: React.FC<SummarySentenceProps> = ({
       // Mid-sentence ("…, thì bật đèn"), so lower-case the label.
       const actLabel = (actionLabels[act.action || ''] || act.action || 'điều khiển').toLocaleLowerCase('vi');
 
-      let paramSummary = '';
-      if (act.parameters) {
-        if (act.parameters.level !== undefined) paramSummary = ` ${act.parameters.level}%`;
-        else if (act.parameters.temperature !== undefined) paramSummary = ` ${act.parameters.temperature}°C`;
-        else if (act.parameters.speed !== undefined) paramSummary = ` ${act.parameters.speed}%`;
-      }
+      const value = describeActionValue(act.action || '', act.parameters);
+      const paramSummary = value ? ` ${value}` : '';
 
       return (
         <span key={idx}>
