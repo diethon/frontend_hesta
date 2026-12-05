@@ -258,6 +258,131 @@ test('mapDeviceToUI marks OFFLINE, UNKNOWN, ERROR, UNCLAIMED as offline with Vie
   assert.equal(resolveDeviceVisualKind({ figmaType: 'TV' }), 'tv');
 });
 
+test('HomeFavoriteDevices only shows visible favorites in the selected room', () => {
+  const HomeFavoriteDevices = loadHomeFavoriteDevices();
+  const light = {
+    homeId: 'home-1',
+    roomId: 'room-1',
+    deviceType: 'LIGHT',
+    status: 'ONLINE',
+    currentState: { power: 'OFF' },
+  };
+  const visibleFavorite = { ...light, id: 'pinned', name: 'Pinned Light', isFavorite: true, accessLevel: 'VIEW' };
+  const devices = [
+    visibleFavorite,
+    { ...light, id: 'regular', name: 'Regular Light', isFavorite: false },
+    { ...light, id: 'legacy', name: 'Legacy Light' },
+    { ...light, id: 'hidden', name: 'Hidden Light', isFavorite: true, accessLevel: 'NONE' },
+    { ...light, id: 'elsewhere', name: 'Elsewhere Light', isFavorite: true, roomId: 'room-2' },
+  ];
+  const render = (selectedRoomId, list = devices) => renderToStaticMarkup(
+    React.createElement(HomeFavoriteDevices, { homeId: 'home-1', devices: list, selectedRoomId })
+  );
+
+  assert.match(render(null), /Elsewhere Light/);
+  const room = render('room-1');
+  assert.match(room, /Pinned Light/);
+  assert.doesNotMatch(room, /Regular Light|Legacy Light|Hidden Light|Elsewhere Light/);
+  assert.match(render('room-1', [{ ...visibleFavorite, isFavorite: false }]), /Chưa có thiết bị yêu thích/);
+});
+
+test('deviceApi saves a favorite with PUT and invalidates the home device list', async () => {
+  let favorite = false;
+  const homeId = 'favorite-test-home';
+  apiClient.defaults.adapter = async (config) => {
+    if (config.method === 'put') {
+      assert.equal(config.url, '/devices/favorite-light/favorite');
+      favorite = JSON.parse(config.data).favorite;
+    } else {
+      assert.equal(config.url, '/homes/favorite-test-home/devices');
+    }
+    const device = { id: 'favorite-light', homeId: 'favorite-test-home', isFavorite: favorite };
+    return {
+      data: { code: 1000, result: config.method === 'put' ? device : [device] },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+      request: {},
+    };
+  };
+  assert.equal((await deviceApi.getDevicesByHome(homeId))[0].isFavorite, false);
+  const pin = deviceApi.setDeviceFavorite(homeId, 'favorite-light', true);
+  const loadingHomeWhilePinning = deviceApi.getDevicesByHome(homeId);
+  assert.equal((await pin).isFavorite, true);
+  assert.equal((await loadingHomeWhilePinning)[0].isFavorite, true);
+  assert.equal((await deviceApi.setDeviceFavorite(homeId, 'favorite-light', false)).isFavorite, false);
+  assert.equal((await deviceApi.getDevicesByHome(homeId))[0].isFavorite, false);
+});
+
+test('deviceApi refreshes device lists from before a favorite write even if the old GET fails', async (t) => {
+  for (const oldGetFails of [false, true]) {
+    await t.test(oldGetFails ? 'old GET fails' : 'old GET returns stale favorites', async () => {
+      await checkDeviceListAfterFavoriteWrite(oldGetFails);
+    });
+  }
+});
+
+async function checkDeviceListAfterFavoriteWrite(oldGetFails) {
+  const homeId = oldGetFails ? 'favorite-failed-read-home' : 'favorite-late-read-home';
+  const { promise: getStarted, resolve: markGetStarted } = Promise.withResolvers();
+  const { promise: releaseGet, resolve: finishGet } = Promise.withResolvers();
+  let favorite = false;
+  let reads = 0;
+  apiClient.defaults.adapter = async (config) => {
+    const isWrite = config.method === 'put';
+    if (isWrite) favorite = JSON.parse(config.data).favorite;
+    const device = { id: 'favorite-light', homeId, isFavorite: favorite };
+    if (!isWrite && ++reads === 1) {
+      markGetStarted();
+      await releaseGet;
+      if (oldGetFails) throw new Error('Stale GET failed');
+    }
+    return { data: { code: 1000, result: isWrite ? device : [device] }, status: 200, headers: {}, config };
+  };
+
+  const devices = deviceApi.getDevicesByHome(homeId);
+  await getStarted;
+  await deviceApi.setDeviceFavorite(homeId, 'favorite-light', true);
+  finishGet();
+  assert.equal((await devices)[0].isFavorite, true);
+  assert.equal(reads, 2);
+}
+
+test('deviceApi releases Home after a favorite write times out and reads the server again', async (t) => {
+  const homeId = 'favorite-timeout-home';
+  const { promise: writeStarted, resolve: markWriteStarted } = Promise.withResolvers();
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', (delay) => {
+    assert.equal(delay, 8_000);
+    return deadline.signal;
+  });
+  let favorite = false;
+  apiClient.defaults.adapter = async (config) => {
+    if (config.method === 'put') {
+      assert.equal(config.signal, deadline.signal);
+      favorite = JSON.parse(config.data).favorite;
+      return new Promise((_, reject) => {
+        config.signal.addEventListener('abort', () => reject(config.signal.reason), { once: true });
+        markWriteStarted();
+      });
+    }
+    const device = { id: 'favorite-light', homeId, isFavorite: favorite };
+    return { data: { code: 1000, result: [device] }, status: 200, headers: {}, config };
+  };
+
+  assert.equal((await deviceApi.getDevicesByHome(homeId))[0].isFavorite, false);
+  const write = assert.rejects(
+    deviceApi.setDeviceFavorite(homeId, 'favorite-light', true),
+    /Hết thời gian chờ lưu thiết bị yêu thích/,
+  );
+  await writeStarted;
+  const devices = deviceApi.getDevicesByHome(homeId);
+  deadline.abort(new DOMException('The operation timed out', 'TimeoutError'));
+  await write;
+  assert.equal((await devices)[0].isFavorite, true);
+});
+
 test('HomeFavoriteDevices renders offline Light, AC, and Gate with read-only summaries and disabled aperture controls', () => {
   const commandCalls = [];
   const HomeFavoriteDevices = loadHomeFavoriteDevices({
@@ -297,10 +422,11 @@ test('HomeFavoriteDevices renders offline Light, AC, and Gate with read-only sum
     },
   ];
 
+  const favorites = devices.map((device) => ({ ...device, isFavorite: true }));
   const html = renderToStaticMarkup(
     React.createElement(HomeFavoriteDevices, {
       homeId: 'home-1',
-      devices,
+      devices: favorites,
       selectedRoomId: null,
     })
   );
@@ -321,7 +447,7 @@ test('HomeFavoriteDevices renders offline Light, AC, and Gate with read-only sum
   // Offline cards omit top-right power toggles; detailed adjustments remain inside DeviceDetailModal
   const tree = HomeFavoriteDevices({
     homeId: 'home-1',
-    devices,
+    devices: favorites,
     selectedRoomId: null,
   });
   const sliders = findElements(
@@ -840,7 +966,7 @@ test('Online DOOR, ROLLING_DOOR, GATE, GATE_MOTOR, and CURTAIN enforce travel-li
   // Check HomeFavoriteDevices maps all types cleanly & enforces disabled button states
   const homeTree = HomeFavoriteDevices({
     homeId: 'home-1',
-    devices: baseDevices,
+    devices: baseDevices.map((device) => ({ ...device, isFavorite: true })),
     selectedRoomId: null,
   });
   const homeCards = findElements(homeTree, (el) => el.type === 'article');
@@ -1082,7 +1208,7 @@ test('LIGHT never shows or allows color adjustment while LED_RGB allows color ac
 
   const homeTree = HomeFavoriteDevices({
     homeId: 'home-1',
-    devices: [lightWithStaleRgb, rgbFlat, rgbNested],
+    devices: [lightWithStaleRgb, rgbFlat, rgbNested].map((device) => ({ ...device, isFavorite: true })),
     selectedRoomId: null,
   });
   const homeCards = findElements(homeTree, (el) => el.type === 'article');
@@ -1324,6 +1450,7 @@ test('DeviceVisual renders 21 distinct studio product renders for all device typ
       devices: [
         {
           id: 'l-home',
+          isFavorite: true,
           homeId: 'home-1',
           roomName: 'Phòng khách',
           name: 'Đèn thường',
@@ -1333,6 +1460,7 @@ test('DeviceVisual renders 21 distinct studio product renders for all device typ
         },
         {
           id: 'rgb-home',
+          isFavorite: true,
           homeId: 'home-1',
           roomName: 'Phòng khách',
           name: 'Đèn RGB',
@@ -1517,7 +1645,7 @@ test('Test-HTTP device UI protocols (FAN, TV, AC, DOOR, WATER_PUMP) and sensor D
   const homeTree = HomeFavoriteDevices({
     homeId: 'home-1',
     selectedRoomId: null,
-    devices: [fanDev, tvDev, acDev, sensorDev],
+    devices: [fanDev, tvDev, acDev, sensorDev].map((device) => ({ ...device, isFavorite: true })),
   });
   const homeButtons = findElements(homeTree, (el) => el.type === 'button');
   const fanToggleBtn = homeButtons.find((b) => b.props?.['aria-label'] === 'Tắt Quạt đứng');
