@@ -14,7 +14,7 @@ export const attributeLabels: Record<string, string> = {
   humidity: 'độ ẩm',
   motion: 'chuyển động',
   light: 'ánh sáng',
-  smoke: 'nồng độ khói/gas',
+  smoke: 'khói',
   flame: 'lửa',
   power: 'công suất',
   state: 'trạng thái',
@@ -47,6 +47,15 @@ export const actionLabels: Record<string, string> = {
   SET_COLOR: 'Đổi màu',
   SET_TEMPERATURE: 'Cài nhiệt độ',
   SET_SPEED: 'Đặt tốc độ',
+  SET_FAN: 'Đặt tốc độ quạt',
+  SET_ANGLE: 'Đặt góc mở',
+  VOL_UP: 'Tăng âm lượng',
+  VOL_DOWN: 'Giảm âm lượng',
+  MUTE: 'Tắt / mở tiếng',
+  CH_UP: 'Chuyển kênh tiếp',
+  CH_DOWN: 'Chuyển kênh trước',
+  ENABLE_AUTO_LIGHT: 'Bật tự sáng khi có người',
+  DISABLE_AUTO_LIGHT: 'Tắt tự sáng khi có người',
   SET_MODE: 'Đổi chế độ',
   SET_STATE: 'Cài đặt',
   EXECUTE_SCENE: 'Chạy kịch bản',
@@ -59,7 +68,7 @@ export function formatExpected(value: unknown): string {
   return value === undefined || value === null || value === '' ? '…' : String(value);
 }
 
-const attributeUnits: Record<string, string> = { temperature: '°C', humidity: '%', light: ' lux', smoke: ' ppm', power: ' W' };
+const attributeUnits: Record<string, string> = { temperature: '°C', humidity: '%', light: ' lux', power: ' W' };
 
 /** Comparison in words, e.g. "lớn hơn 30°C", so non-technical users never see "> 30". */
 export function describeComparison(attribute: string | undefined, operator: string | undefined, expected: unknown): string {
@@ -82,8 +91,9 @@ export function describeCondition(attribute: string | undefined, operator: strin
     const detected = operator === 'NE' ? !yes : yes;
     return detected ? `${deviceName} phát hiện có người` : `${deviceName} không còn thấy người`;
   }
-  if (attribute === 'flame' && (yes || no)) {
-    return (operator === 'NE' ? !yes : yes) ? `${deviceName} phát hiện lửa` : `${deviceName} không còn thấy lửa`;
+  if ((attribute === 'flame' || attribute === 'smoke') && (yes || no)) {
+    const what = attribute === 'flame' ? 'lửa' : 'khói';
+    return (operator === 'NE' ? !yes : yes) ? `${deviceName} phát hiện ${what}` : `${deviceName} không còn thấy ${what}`;
   }
   if ((attribute === 'state' || attribute === 'power') && (yes || no || expected === 'ON' || expected === 'OFF')) {
     const on = yes || expected === 'ON';
