@@ -23,6 +23,16 @@ export type DeviceAction =
   | 'SET_BRIGHTNESS'
   | 'SET_TEMPERATURE'
   | 'SET_SPEED'
+  | 'SET_FAN'          // Tốc độ quạt gió máy lạnh (AUTO/LOW/MID/HIGH…)
+  | 'SET_MODE'
+  | 'SET_ANGLE'        // Góc mở cửa servo (0–90°)
+  | 'VOL_UP'
+  | 'VOL_DOWN'
+  | 'MUTE'
+  | 'CH_UP'
+  | 'CH_DOWN'
+  | 'ENABLE_AUTO_LIGHT'
+  | 'DISABLE_AUTO_LIGHT'
   | 'OPEN'
   | 'CLOSE'
   | 'STOP'

@@ -117,6 +117,59 @@ export function validateRuleDraft(
     return a.groupId !== undefined ? !a.groupId : !a.deviceId;
   });
   if (incomplete) return 'Chọn thiết bị, nhóm hoặc kịch bản cho hành động';
+  return findRuleConflict(conditions, actions);
+}
+
+// Commands that set the same thing on a device: two of them before any wait clash or repeat.
+const COMMAND_GROUPS: Record<string, string> = {
+  TURN_ON: 'power', TURN_OFF: 'power', TOGGLE: 'power', SET_POWER: 'power',
+  OPEN: 'aperture', CLOSE: 'aperture', STOP: 'aperture', SET_ANGLE: 'aperture',
+  ENABLE_AUTO_LIGHT: 'autoLight', DISABLE_AUTO_LIGHT: 'autoLight',
+  SET_RGB: 'color', SET_COLOR: 'color',
+  SET_SPEED: 'speed', SET_FAN: 'speed',
+};
+const POWER_ATTRIBUTES = ['power', 'state'];
+
+const targetOf = (x: { deviceId?: string; groupId?: string; sceneId?: string }) =>
+  x.groupId ? `group:${x.groupId}` : x.sceneId ? `scene:${x.sceneId}` : `device:${x.deviceId ?? ''}`;
+
+const sortedJson = (value: unknown): string =>
+  JSON.stringify(value && typeof value === 'object'
+    ? Object.fromEntries(Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
+    : value ?? null);
+
+/**
+ * A repeated condition, a repeated or clashing command on one device before any wait,
+ * or a command that switches the very device a condition watches (the rule would undo or retrigger itself).
+ */
+export function findRuleConflict(conditions: RuleConditionInput[], actions: RuleActionInput[]): string | null {
+  const conditionKey = (c: RuleConditionInput) =>
+    `${targetOf(c)}|${c.attribute.toLowerCase()}|${c.operator}|${String(c.expectedValue)}`;
+  for (let i = 0; i < conditions.length; i++) {
+    const first = conditions.findIndex((c) => conditionKey(c) === conditionKey(conditions[i]));
+    if (first < i) return `Điều kiện ${i + 1} trùng với điều kiện ${first + 1}`;
+  }
+
+  let segmentStart = 0;
+  for (let i = 0; i < actions.length; i++) {
+    const act = actions[i];
+    if (act.action === DELAY_ACTION) {
+      segmentStart = i + 1;
+      continue;
+    }
+    const group = COMMAND_GROUPS[act.action] ?? act.action;
+    for (let j = segmentStart; j < i; j++) {
+      const prev = actions[j];
+      if (targetOf(prev) !== targetOf(act) || (COMMAND_GROUPS[prev.action] ?? prev.action) !== group) continue;
+      return prev.action === act.action && sortedJson(prev.parameters) === sortedJson(act.parameters)
+        ? `Hành động ${i + 1} trùng với hành động ${j + 1}`
+        : `Hành động ${i + 1} mâu thuẫn với hành động ${j + 1} trên cùng thiết bị. Thêm bước chờ ở giữa nếu muốn chạy lần lượt`;
+    }
+    if (group === 'power') {
+      const watched = conditions.findIndex((c) => POWER_ATTRIBUTES.includes(c.attribute.toLowerCase()) && targetOf(c) === targetOf(act));
+      if (watched >= 0) return `Hành động ${i + 1} bật/tắt chính thiết bị ở điều kiện ${watched + 1}, quy tắc sẽ tự kích hoạt lại hoặc không có tác dụng`;
+    }
+  }
   return null;
 }
 
@@ -127,13 +180,13 @@ export const COMMON_ATTRIBUTES = [
   { key: 'humidity', label: 'Độ ẩm', unit: '%', kind: 'number' },
   { key: 'motion', label: 'Chuyển động', unit: '', kind: 'boolean' },
   { key: 'light', label: 'Ánh sáng', unit: 'lux', kind: 'number' },
-  { key: 'smoke', label: 'Khói / gas', unit: 'ppm', kind: 'number' },
+  { key: 'smoke', label: 'Khói', unit: '', kind: 'boolean' },
   { key: 'flame', label: 'Lửa', unit: '', kind: 'boolean' },
   { key: 'power', label: 'Công suất', unit: 'W', kind: 'number' },
   { key: 'state', label: 'Trạng thái', unit: '', kind: 'boolean' },
 ];
 
-export const DEFAULT_THRESHOLDS: Record<string, number> = { temperature: 28, humidity: 60, light: 100, smoke: 300, power: 100 };
+export const DEFAULT_THRESHOLDS: Record<string, number> = { temperature: 28, humidity: 60, light: 100, power: 100 };
 
 const POWER_SWITCH = { key: 'power', label: 'Bật / tắt', unit: '', kind: 'boolean' };
 
