@@ -3,10 +3,10 @@ import { ToastCard } from './AppToast';
 
 type ToastTone = 'success' | 'error' | 'warning' | 'info';
 
-function show(tone: ToastTone, message: string, detail?: string, id?: string) {
+function show(tone: ToastTone, message: string, detail?: string, id?: string, duration?: number) {
   return toast.custom((item) => <ToastCard item={item} tone={tone} message={message} detail={detail} />, {
     id,
-    duration: tone === 'error' ? 6000 : 4000,
+    duration: duration ?? (tone === 'error' ? 6000 : 4000),
     ariaProps: { role: tone === 'error' ? 'alert' : 'status', 'aria-live': tone === 'error' ? 'assertive' : 'polite' },
   });
 }
@@ -17,6 +17,8 @@ interface NotifyFn {
   error: (message: string, detail?: string) => unknown;
   warning: (message: string, detail?: string) => unknown;
   info: (message: string, detail?: string, id?: string) => unknown;
+  /** Emergency (fire, smoke, gas, intrusion): red, stays 15 s so it is not missed. */
+  alert: (message: string, detail?: string, id?: string) => unknown;
   dismissAll: () => void;
 }
 
@@ -28,6 +30,7 @@ notifyFn.success = (message: string, detail?: string) => show('success', message
 notifyFn.error = (message: string, detail?: string) => show('error', message, detail);
 notifyFn.warning = (message: string, detail?: string) => show('warning', message, detail);
 notifyFn.info = (message: string, detail?: string, id?: string) => show('info', message, detail, id);
+notifyFn.alert = (message: string, detail?: string, id?: string) => show('error', message, detail, id, 15000);
 notifyFn.dismissAll = () => toast.dismiss();
 
 export const notify = notifyFn;

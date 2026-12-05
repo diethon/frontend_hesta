@@ -26,7 +26,9 @@ export function NotificationLifecycle() {
         if (state.auth.user?.id !== action.payload.userId || state.home.currentHomeId !== action.payload.homeId) return;
         // Backend sets silent during the recipient's quiet hours: keep it in the list, skip the popup.
         if ((event.data as { silent?: unknown } | null)?.silent === true) return;
-        notify.info(action.payload.title, action.payload.message, `notification-${action.payload.id}`);
+        const { title, message, id, priority } = action.payload;
+        // HIGH = fire / smoke / gas / intrusion: same urgency as the mobile app's emergency alert.
+        (priority === 'HIGH' ? notify.alert : notify.info)(title, message, `notification-${id}`);
       }
     });
   }), [dispatch, reduxStore]);

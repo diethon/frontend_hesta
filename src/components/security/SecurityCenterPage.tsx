@@ -47,6 +47,7 @@ const ANOMALY_STATUS: Record<AnomalyStatus, { label: string; tone: Tone }> = {
 const ANOMALY_TITLE: Record<DeviceAnomaly['anomalyType'], string> = {
   GAS_LEAKAGE: 'Rò rỉ khí gas',
   SMOKE_DETECTED: 'Phát hiện khói',
+  FIRE_DETECTED: 'Phát hiện lửa',
   HIGH_TEMPERATURE: 'Nhiệt độ cao bất thường',
   SENSOR_OFFLINE: 'Cảm biến mất kết nối',
 };
@@ -171,7 +172,7 @@ export function SecurityCenterPage() {
     }
     return {
       id: anomaly.id,
-      icon: anomaly.anomalyType === 'SMOKE_DETECTED' || anomaly.anomalyType === 'GAS_LEAKAGE' ? 'flame'
+      icon: anomaly.anomalyType === 'SMOKE_DETECTED' || anomaly.anomalyType === 'FIRE_DETECTED' || anomaly.anomalyType === 'GAS_LEAKAGE' ? 'flame'
         : anomaly.anomalyType === 'HIGH_TEMPERATURE' ? 'thermometer' : 'cloud',
       tone: status.tone,
       title: ANOMALY_TITLE[anomaly.anomalyType] ?? anomaly.anomalyType,
