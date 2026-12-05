@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router';
 import { Icon } from './HomeIcons';
 import { notify } from '../ui/notify';
 import { AI_VIDEO_FEED_URL, fallDetectionService } from '../../services/fallDetectionService';
+import { useAppSelector } from '../../store/hooks';
+import { selectCurrentUser } from '../../store/selectors';
 
 export type CameraState = 'live' | 'loading' | 'offline' | 'empty';
 
@@ -30,6 +32,7 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
   state = 'live',
 }) => {
   const navigate = useNavigate();
+  const userId = useAppSelector(selectCurrentUser)?.id;
   const [selectedCamera, setSelectedCamera] = useState('Camera phòng khách');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isSnapping, setIsSnapping] = useState(false);
@@ -38,14 +41,12 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
   const [aiInfo, setAiInfo] = useState<{
     isOnline: boolean;
     fps: number;
-    alert: boolean;
-    state: string;
   }>({
     isOnline: false,
     fps: 0,
-    alert: false,
-    state: 'STANDING',
   });
+  const [alertScope, setAlertScope] = useState<{ homeId: string; userId: string } | null>(null);
+  const hasFallAlert = alertScope !== null && alertScope.homeId === homeId && alertScope.userId === userId;
 
   const cameras = ['Camera phòng khách', 'Camera sân trước', 'Camera ban công'];
 
@@ -61,7 +62,7 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
     }
   }, []);
 
-  // Poll local AI Fall Detection status
+  // Poll local AI camera health
   useEffect(() => {
     let isMounted = true;
     const fetchStatus = async () => {
@@ -73,8 +74,6 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
           setAiInfo({
             isOnline: true,
             fps: data.fps || 30,
-            alert: Boolean(data.alert),
-            state: data.state || 'STANDING',
           });
         } else {
           setAiInfo((prev) => ({ ...prev, isOnline: false }));
@@ -91,6 +90,25 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
       clearInterval(interval);
     };
   }, []);
+
+  useEffect(() => {
+    if (!homeId || !userId) return;
+    let active = true;
+    let timer: number;
+    const fetchAlert = async () => {
+      if (!document.hidden) {
+        const incidents = await fallDetectionService.getActiveIncidents();
+        if (!active) return;
+        setAlertScope(incidents.some((incident) => incident.homeId === homeId) ? { homeId, userId } : null);
+      }
+      timer = window.setTimeout(fetchAlert, 3000);
+    };
+    void fetchAlert();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [homeId, userId]);
 
   // Auto-retry live MJPEG stream after transient disconnect (avoids permanent static fallback)
   useEffect(() => {
@@ -289,12 +307,12 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
                       : '/fall-detection'
                   )
                 }
-                className={`camera-ai-pill ${aiInfo.alert ? 'alert' : ''}`}
+                className={`camera-ai-pill ${hasFallAlert ? 'alert' : ''}`}
                 title="Mở Trung Tâm Giám Sát Thị Giác & Cứu Hộ Té Ngã AI"
               >
-                <span className={`camera-ai-dot ${aiInfo.alert ? 'alert' : ''}`} />
+                <span className={`camera-ai-dot ${hasFallAlert ? 'alert' : ''}`} />
                 <span>
-                  {aiInfo.alert
+                  {hasFallAlert
                     ? 'CẢNH BÁO TÉ NGÃ!'
                     : aiInfo.isOnline
                     ? `AI Pose · ${Math.round(aiInfo.fps || 30)} FPS`

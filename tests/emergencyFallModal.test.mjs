@@ -80,8 +80,9 @@ function loadFallServiceHarness() {
 }
 
 function createEmergencyModalHarness({
+  user = { id: 'member-a', platformRole: 'USER' },
+  getActiveIncidents = async () => [],
   checkAiStatus,
-  dismissAiLocal,
   dismissIncident,
 } = {}) {
   const filename = resolve(root, 'src/components/emergency/EmergencyFallModal.tsx');
@@ -98,6 +99,7 @@ function createEmergencyModalHarness({
   const states = [];
   const refs = [];
   const intervals = [];
+  let receiveFallEvent;
   let stateCursor = 0;
   let refCursor = 0;
   let renderedEffects = [];
@@ -109,9 +111,19 @@ function createEmergencyModalHarness({
 
   const windowListeners = new Map();
   let nextIntervalId = 1;
+  const audioNode = { connect() {}, disconnect() {} };
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     value: {
+      AudioContext: class {
+        state = 'running';
+        createOscillator() {
+          return { ...audioNode, start() {}, stop() {}, frequency: { setValueAtTime() {} } };
+        }
+        createGain() {
+          return { ...audioNode, gain: { setValueAtTime() {} } };
+        }
+      },
       addEventListener: (evt, fn) => {
         windowListeners.set(evt, fn);
       },
@@ -167,8 +179,8 @@ function createEmergencyModalHarness({
       return {
         AI_VIDEO_FEED_URL: 'https://voice.hesta.homes/camera/video_feed',
         fallDetectionService: {
+          getActiveIncidents,
           checkAiStatus: checkAiStatus ?? (async () => null),
-          dismissAiLocal: dismissAiLocal ?? (async () => true),
           dismissIncident: dismissIncident ?? (async () => {}),
           acknowledgeIncident: async () => {},
         },
@@ -177,7 +189,17 @@ function createEmergencyModalHarness({
     if (id === '@stomp/stompjs') {
       return {
         Client: class FakeClient {
-          activate() {}
+          constructor(config) {
+            this.config = config;
+          }
+          activate() {
+            assert.equal(this.config.connectHeaders.Authorization, 'Bearer test-token');
+            this.config.onConnect();
+          }
+          subscribe(destination, onMessage) {
+            assert.equal(destination, '/user/topic/fall');
+            receiveFallEvent = (event) => onMessage({ body: JSON.stringify(event) });
+          }
           async deactivate() {}
         },
       };
@@ -189,7 +211,7 @@ function createEmergencyModalHarness({
       return { useAppSelector: (sel) => sel() };
     }
     if (id === '../../store/selectors') {
-      return { selectAccessToken: () => null };
+      return { selectAccessToken: () => user ? 'test-token' : null, selectCurrentUser: () => user };
     }
     throw new Error(`Unexpected require from EmergencyFallModal.tsx: ${id}`);
   };
@@ -205,7 +227,8 @@ function createEmergencyModalHarness({
     stateCursor = 0;
     refCursor = 0;
     renderedEffects = [];
-    const tree = mod.exports.EmergencyFallModal({});
+    const session = mod.exports.EmergencyFallModal({});
+    const tree = session ? session.type(session.props) : null;
     for (const ef of renderedEffects) {
       ef();
     }
@@ -225,23 +248,51 @@ function createEmergencyModalHarness({
     else delete globalThis.document;
   };
 
-  return { renderTree, renderHtml, intervals, restoreGlobals };
+  return {
+    renderTree, renderHtml, intervals, restoreGlobals,
+    get receiveFallEvent() { return receiveFallEvent; },
+  };
 }
 
-test('EmergencyFallModal renders red border + floating SOS bubble first and only opens modal when clicked', async () => {
-  let currentStatus = null;
-  let dismissAiCalls = 0;
-  let dismissBackendCalls = 0;
+test('EmergencyFallModal leaves admin and signed-out sessions unsubscribed even during a shared camera alert', () => {
+  for (const user of [{ id: 'admin', platformRole: 'ADMIN' }, null]) {
+    const harness = createEmergencyModalHarness({
+      user,
+      checkAiStatus: async () => ({ alert: true, state: 'CONFIRMED_FALL' }),
+    });
+    try {
+      assert.equal(harness.renderTree(), null);
+      assert.equal(harness.intervals.length, 0);
+      assert.equal(harness.receiveFallEvent, undefined);
+    } finally {
+      harness.restoreGlobals();
+    }
+  }
+});
+
+test('EmergencyFallModal restores a pending incident from the authenticated API on connect', async () => {
+  const harness = createEmergencyModalHarness({
+    getActiveIncidents: async () => [{ id: 'pending', state: 'SUSPECTED_COUNTDOWN' }],
+  });
+  try {
+    assert.equal(harness.renderTree(), null);
+    await Promise.resolve();
+    assert.match(harness.renderHtml(), /data-testid="sos-floating-bubble"/);
+  } finally {
+    harness.restoreGlobals();
+  }
+});
+
+test('EmergencyFallModal opens the SOS bubble only for an authorized backend incident', async () => {
+  const dismissed = [];
+  let edgeRequests = 0;
 
   const harness = createEmergencyModalHarness({
-    checkAiStatus: async () => currentStatus,
-    dismissAiLocal: async () => {
-      dismissAiCalls += 1;
-      return true;
+    checkAiStatus: async () => {
+      edgeRequests += 1;
+      return { alert: true, state: 'CONFIRMED_FALL' };
     },
-    dismissIncident: async () => {
-      dismissBackendCalls += 1;
-    },
+    dismissIncident: async (id) => dismissed.push(id),
   });
 
   try {
@@ -250,58 +301,28 @@ test('EmergencyFallModal renders red border + floating SOS bubble first and only
     assert.equal(tree, null);
     assert.equal(harness.renderHtml(), '');
 
-    const pollEntry = harness.intervals.find((i) => i.ms === 2500);
-    assert.ok(pollEntry, 'Expected AI status polling interval at 2500ms');
+    for (const interval of harness.intervals) await interval.fn();
+    assert.equal(edgeRequests, 0);
 
-    // 2. CAMERA_RECONNECTING with alert: true -> must NOT trigger SOS
-    currentStatus = {
-      alert: true,
-      state: 'CAMERA_RECONNECTING',
-      incident_type: 'ACCIDENTAL_FALL',
-      safe_zone: 'Phòng khách',
-      metrics: { spine_angle: 76, accel_g: 1.6, jerk_g_per_sec: 10, ptt_sec: 0 },
-      fps: 2,
-    };
-    await pollEntry.fn();
-    tree = harness.renderTree();
-    assert.equal(tree, null);
-
-    // 3. CONFIRMED_FALL -> shows red viewport border + SOS bubble, modal must stay closed
-    currentStatus = {
-      alert: true,
-      state: 'CONFIRMED_FALL',
-      incident_type: 'ACCIDENTAL_FALL',
-      safe_zone: 'Phòng khách',
+    harness.receiveFallEvent({
+      id: 'incident-a',
+      homeId: 'home-a',
+      state: 'SUSPECTED_COUNTDOWN',
+      incidentType: 'ACCIDENTAL_FALL',
+      roomName: 'Phòng khách',
+      confidenceScore: 0.96,
       metrics: { spine_angle: 14, accel_g: 3.1, jerk_g_per_sec: 15, ptt_sec: 0.5 },
-      fps: 30,
-    };
-    await pollEntry.fn();
+    });
     tree = harness.renderTree();
     assert.ok(tree);
     let html = harness.renderHtml();
 
     assert.equal(findElements(tree, (el) => el.props?.['data-testid'] === 'sos-screen-edge').length, 1);
-    let bubbles = findElements(tree, (el) => el.props?.['data-testid'] === 'sos-floating-bubble');
+    const bubbles = findElements(tree, (el) => el.props?.['data-testid'] === 'sos-floating-bubble');
     assert.equal(bubbles.length, 1);
     assert.equal(findElements(tree, (el) => el.props?.role === 'dialog').length, 0);
     assert.equal(findElements(tree, (el) => el.props?.role === 'heading').length, 0);
     assert.doesNotMatch(html, /role="dialog"|LIVE YOLOv8-POSE HUD|https:\/\/voice\.hesta\.homes\/camera\/video_feed/);
-
-    // 3b. Person stands back up (STANDING, alert: false) -> Medical Alarm Latching keeps SOS active until dismissed
-    currentStatus = {
-      alert: false,
-      state: 'STANDING',
-      incident_type: 'NONE',
-      safe_zone: 'Phòng khách',
-      metrics: { spine_angle: 88, accel_g: 1.0, jerk_g_per_sec: 0.5, ptt_sec: 0 },
-      fps: 30,
-    };
-    await pollEntry.fn();
-    tree = harness.renderTree();
-    assert.ok(tree);
-    assert.equal(findElements(tree, (el) => el.props?.['data-testid'] === 'sos-screen-edge').length, 1);
-    bubbles = findElements(tree, (el) => el.props?.['data-testid'] === 'sos-floating-bubble');
-    assert.equal(bubbles.length, 1);
 
     // 4. Click SOS bubble -> full Emergency SOS modal opens with preserved fall metrics and bubble hides, border remains
     bubbles[0].props.onClick();
@@ -336,8 +357,7 @@ test('EmergencyFallModal renders red border + floating SOS bubble first and only
     )[0];
     assert.ok(dismissBtn);
     await dismissBtn.props.onClick();
-    assert.equal(dismissAiCalls, 1);
-    assert.equal(dismissBackendCalls, 1);
+    assert.deepEqual(dismissed, ['incident-a']);
 
     tree = harness.renderTree();
     assert.equal(tree, null);
