@@ -1042,7 +1042,11 @@ textarea:disabled {
 }
 
 .voice-overlay {
-  animation: voiceOverlayIn 0.2s ease-out;
+  animation: voiceOverlayIn 0.18s ease-out;
+}
+
+.voice-modal {
+  animation: voiceModalIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 @keyframes voiceOverlayIn {
@@ -1087,7 +1091,29 @@ textarea:disabled {
   animation: sos-edge-pulse 1.3s ease-in-out infinite;
 }
 
+/* Smoke alarm: amber and slower than the red fire edge, so the two read differently at a glance. */
+@keyframes hazard-smoke-pulse {
+  0%, 100% {
+    box-shadow:
+      inset 0 0 0 4px var(--color-warning),
+      inset 0 0 28px 6px color-mix(in srgb, var(--color-warning) 55%, transparent);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 0 7px var(--color-warning),
+      inset 0 0 52px 12px color-mix(in srgb, var(--color-warning) 85%, transparent);
+  }
+}
+
+.hazard-edge-smoke {
+  box-shadow:
+    inset 0 0 0 5px var(--color-warning),
+    inset 0 0 36px 8px color-mix(in srgb, var(--color-warning) 65%, transparent);
+  animation: hazard-smoke-pulse 2.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .hazard-edge-smoke,
   .sos-screen-edge {
     animation: none;
   }
