@@ -334,7 +334,7 @@ export function AutomationRulePage() {
           </div>
 
           <div className="st-seg" role="tablist" aria-label="Lọc theo loại kích hoạt">
-            {[{ id: 'ALL' as const, label: 'Mọi loại' }, ...TRIGGER_GROUPS].map((t) => (
+            {[{ id: 'ALL' as const, label: 'Mọi loại' }, ...TRIGGER_GROUPS.filter((g) => g.id !== 'EVENT')].map((t) => (
               <button
                 key={t.id}
                 type="button"

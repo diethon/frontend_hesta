@@ -32,15 +32,6 @@ export const AUTOMATION_TEMPLATES: AutomationTemplate[] = [
     sampleAction: { action: 'TURN_ON' },
   },
   {
-    id: 'door-ac',
-    name: 'Tắt điều hòa khi có sự kiện mở cửa',
-    description: 'Nhận sự kiện mở cửa, tự động tắt điều hòa tiết kiệm điện',
-    triggerType: 'EVENT',
-    icon: 'door',
-    sampleCondition: { attribute: 'eventType', operator: 'EQ', expected: 'EVENT' },
-    sampleAction: { action: 'TURN_OFF' },
-  },
-  {
     id: 'evening-lights',
     name: 'Bật đèn lúc 18:00',
     description: 'Hằng ngày lúc 18:00, tự động bật đèn phòng khách',
