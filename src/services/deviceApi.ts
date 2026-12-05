@@ -1,4 +1,5 @@
 import { apiClient, ApiError } from './apiClient';
+import type { ApiResponse } from '../types/auth';
 import type { DeviceEnergyBreakdown } from '../types/energy';
 import type {
   DeviceCommandResult,
@@ -89,15 +90,49 @@ export interface HomeActivityItemResponse {
   changedAt: string;
 }
 
+const FAVORITE_WRITE_TIMEOUT_MS = 8_000;
+interface HomeFavoriteRequests {
+  revision: number;
+  readers: number;
+  writes: Set<Promise<DeviceResponse>>;
+}
+const favoriteRequestsByHome = new Map<string, HomeFavoriteRequests>();
+
+function getHomeFavoriteRequests(homeId: string): HomeFavoriteRequests {
+  const existing = favoriteRequestsByHome.get(homeId);
+  if (existing) return existing;
+  const requests: HomeFavoriteRequests = { revision: 0, readers: 0, writes: new Set() };
+  favoriteRequestsByHome.set(homeId, requests);
+  return requests;
+}
+
+function releaseHomeFavoriteRequests(homeId: string, requests: HomeFavoriteRequests): void {
+  if (requests.readers === 0 && requests.writes.size === 0) favoriteRequestsByHome.delete(homeId);
+}
+
 export const getDevicesByHome = async (homeId: string): Promise<DeviceResponse[]> => {
-  return cachedFetch(
-    homeDevicesKey(homeId),
-    async () => {
-      const response = await apiClient.get(`/homes/${homeId}/devices`);
-      return response.data.result;
-    },
-    { ttlMs: 20_000 }
-  );
+  const requests = getHomeFavoriteRequests(homeId);
+  requests.readers += 1;
+  try {
+    while (true) {
+      while (requests.writes.size > 0) await Promise.allSettled(requests.writes);
+      const revision = requests.revision;
+      const [result] = await Promise.allSettled([
+        cachedFetch(homeDevicesKey(homeId), async () => {
+          const response = await apiClient.get<ApiResponse<DeviceResponse[]>>(`/homes/${homeId}/devices`);
+          return response.data.result ?? [];
+        }, { ttlMs: 20_000 }),
+      ]);
+      // Retry an outdated read before returning its data or error to the page.
+      if (requests.writes.size > 0) await Promise.allSettled(requests.writes);
+      if (revision !== requests.revision) continue;
+      if (result.status === 'rejected') throw result.reason;
+      return result.value;
+    }
+  } finally {
+    requests.readers -= 1;
+    releaseHomeFavoriteRequests(homeId, requests);
+  }
 };
 
 export const getHomeRecentActivity = async (
@@ -129,6 +164,31 @@ export const getDeviceEnergy = async (deviceId: string, period = '30D'): Promise
 export const getDeviceDetail = async (deviceId: string): Promise<DeviceResponse> => {
   const response = await apiClient.get(`/devices/${deviceId}`);
   return response.data.result;
+};
+
+export const setDeviceFavorite = async (homeId: string, deviceId: string, favorite: boolean): Promise<DeviceResponse> => {
+  const requests = getHomeFavoriteRequests(homeId);
+  const deadline = AbortSignal.timeout(FAVORITE_WRITE_TIMEOUT_MS);
+  const write = apiClient.put<ApiResponse<DeviceResponse>>(
+    `/devices/${encodeURIComponent(deviceId)}/favorite`, { favorite },
+    { signal: deadline },
+  ).then(({ data }) => {
+    if (!data.result || data.result.isFavorite !== favorite) {
+      throw new Error('Không nhận được trạng thái yêu thích đã lưu.');
+    }
+    return data.result;
+  }).catch((error: unknown) => {
+    if (deadline.aborted) throw new Error('Hết thời gian chờ lưu thiết bị yêu thích.');
+    throw error;
+  }).finally(() => {
+    // A timed-out request can still have committed on the server.
+    invalidateCache(homeDevicesKey(homeId));
+    requests.revision += 1;
+    requests.writes.delete(write);
+    releaseHomeFavoriteRequests(homeId, requests);
+  });
+  requests.writes.add(write);
+  return write;
 };
 
 export const updateDeviceConfig = async (deviceId: string, request: DeviceUpdateRequest): Promise<DeviceResponse> => {
