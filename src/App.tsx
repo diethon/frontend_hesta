@@ -5,6 +5,7 @@ import { AppRoutes } from './routes/AppRoutes';
 import { AppToaster } from './components/ui/AppToast';
 import { ConfirmDialogHost } from './components/ui/ConfirmModal';
 import { EmergencyFallModal } from './components/emergency/EmergencyFallModal';
+import { HazardAlertHost } from './components/emergency/HazardAlertHost';
 
 // Preserve the route tree; React Router's data router supplies navigation blocking.
 const router = createBrowserRouter([{ path: '*', element: <AppRoutes /> }]);
@@ -16,6 +17,7 @@ function App() {
       <RealtimeLifecycle />
       <NotificationLifecycle />
       <EmergencyFallModal />
+      <HazardAlertHost />
       <RouterProvider router={router} />
       <AppToaster />
       <ConfirmDialogHost />

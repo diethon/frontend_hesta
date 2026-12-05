@@ -1,13 +1,13 @@
 import toast from 'react-hot-toast';
 import { ToastCard } from './AppToast';
 
-type ToastTone = 'success' | 'error' | 'warning' | 'info';
+type ToastTone = 'success' | 'error' | 'alert' | 'warning' | 'info';
 
 function show(tone: ToastTone, message: string, detail?: string, id?: string, duration?: number) {
   return toast.custom((item) => <ToastCard item={item} tone={tone} message={message} detail={detail} />, {
     id,
     duration: duration ?? (tone === 'error' ? 6000 : 4000),
-    ariaProps: { role: tone === 'error' ? 'alert' : 'status', 'aria-live': tone === 'error' ? 'assertive' : 'polite' },
+    ariaProps: { role: tone === 'error' || tone === 'alert' ? 'alert' : 'status', 'aria-live': tone === 'error' || tone === 'alert' ? 'assertive' : 'polite' },
   });
 }
 
@@ -30,7 +30,7 @@ notifyFn.success = (message: string, detail?: string) => show('success', message
 notifyFn.error = (message: string, detail?: string) => show('error', message, detail);
 notifyFn.warning = (message: string, detail?: string) => show('warning', message, detail);
 notifyFn.info = (message: string, detail?: string, id?: string) => show('info', message, detail, id);
-notifyFn.alert = (message: string, detail?: string, id?: string) => show('error', message, detail, id, 15000);
+notifyFn.alert = (message: string, detail?: string, id?: string) => show('alert', message, detail, id, 15000);
 notifyFn.dismissAll = () => toast.dismiss();
 
 export const notify = notifyFn;
