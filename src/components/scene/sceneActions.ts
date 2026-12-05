@@ -1,13 +1,12 @@
 import type { DeviceSummary } from '../../types/automation';
 import type { SceneResponse, SceneActionResponse, SceneActionRequest, SceneActionType, UpdateSceneRequest, DeviceResponse } from '../../types/scene';
-import { actionOptions } from '../deviceActionOptions.ts';
+import { SCENE_VALUE_KEY, actionLabel, describeActionValue, getDeviceActions } from '../deviceActionOptions.ts';
 import { formatMultiActionSummary } from '../device/deviceMultiActionHelpers.ts';
 
 export type AnyDevice = DeviceSummary | DeviceResponse;
 
 export interface DraftSceneAction { deviceId: string; action: string; value: string }
 
-import { normalizeDeviceCapabilities } from '../device/deviceHelpers.ts';
 
 // Keep this list aligned with supported Scene actions.
 const sceneActionCodes = [
@@ -19,71 +18,25 @@ const sceneActionCodes = [
   'SET_RGB',
   'SET_TEMPERATURE',
   'SET_SPEED',
+  'SET_FAN',
+  'SET_MODE',
+  'SET_ANGLE',
+  'VOL_UP',
+  'VOL_DOWN',
+  'MUTE',
+  'CH_UP',
+  'CH_DOWN',
+  'ENABLE_AUTO_LIGHT',
+  'DISABLE_AUTO_LIGHT',
   'OPEN',
   'CLOSE',
   'STOP',
   'SET_STATE',
 ] as const satisfies readonly SceneActionType[];
 
-const attributeActionsByDeviceType: Record<string, Record<string, readonly string[]>> = {
-  LIGHT: { power: ['TURN_ON', 'TURN_OFF', 'TOGGLE'], brightness: ['SET_BRIGHTNESS'] },
-  LED: { power: ['TURN_ON', 'TURN_OFF', 'TOGGLE'], brightness: ['SET_BRIGHTNESS'] },
-  LED_RGB: { power: ['TURN_ON', 'TURN_OFF', 'TOGGLE'], brightness: ['SET_BRIGHTNESS'], color: ['SET_RGB', 'SET_COLOR'], rgb: ['SET_RGB', 'SET_COLOR'] },
-  FAN: { power: ['TURN_ON', 'TURN_OFF', 'TOGGLE'], speed: ['SET_SPEED'] },
-  AC: { power: ['TURN_ON', 'TURN_OFF', 'TOGGLE'], temperature: ['SET_TEMPERATURE'], fanspeed: ['SET_SPEED'], speed: ['SET_SPEED'] },
-  AIR_CONDITIONER: { power: ['TURN_ON', 'TURN_OFF', 'TOGGLE'], temperature: ['SET_TEMPERATURE'], fanspeed: ['SET_SPEED'], speed: ['SET_SPEED'] },
-  SOCKET: { power: ['TURN_ON', 'TURN_OFF', 'TOGGLE'] },
-  SMART_PLUG: { power: ['TURN_ON', 'TURN_OFF', 'TOGGLE'] },
-  GATE: { gate: ['OPEN', 'CLOSE', 'STOP'] },
-  ROLLING_DOOR: { gate: ['OPEN', 'CLOSE', 'STOP'] },
-};
-
-const defaultActionsByDeviceType: Record<string, readonly string[]> = {
-  LIGHT: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_BRIGHTNESS'],
-  LED: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_BRIGHTNESS'],
-  LED_RGB: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_BRIGHTNESS', 'SET_RGB', 'SET_COLOR'],
-  FAN: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_SPEED'],
-  AC: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_TEMPERATURE'],
-  AIR_CONDITIONER: ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_TEMPERATURE'],
-  SOCKET: ['TURN_ON', 'TURN_OFF', 'TOGGLE'],
-  SMART_PLUG: ['TURN_ON', 'TURN_OFF', 'TOGGLE'],
-  GATE: ['OPEN', 'CLOSE', 'STOP'],
-  ROLLING_DOOR: ['OPEN', 'CLOSE', 'STOP'],
-};
-
+/** Same per-device commands as automation, so both send only what the firmware accepts. */
 export function getSceneDeviceActions(device?: AnyDevice, allowedTypes: readonly SceneActionType[] = sceneActionCodes) {
-  if (!device) return [];
-  const deviceType = device.deviceType?.toUpperCase() ?? '';
-  const actionsByAttribute = attributeActionsByDeviceType[deviceType] ?? {};
-  const normalizedCaps = normalizeDeviceCapabilities((device as any).capabilities);
-
-  let capabilities: string[] = [];
-  if (Object.keys(normalizedCaps).length > 0) {
-    capabilities = Object.values(normalizedCaps).flat();
-    for (const key of Object.keys(normalizedCaps)) {
-      const uKey = key.toUpperCase();
-      if (uKey === 'POWER') capabilities.push('TURN_ON', 'TURN_OFF', 'TOGGLE');
-      if (uKey === 'COLOR' || uKey === 'RGB') capabilities.push('SET_RGB', 'SET_COLOR');
-      if (uKey === 'BRIGHTNESS') capabilities.push('SET_BRIGHTNESS');
-      if (uKey === 'CLIMATE' || uKey === 'TEMPERATURE') capabilities.push('SET_TEMPERATURE');
-      if (uKey === 'SPEED' || uKey === 'FAN') capabilities.push('SET_SPEED');
-      if (uKey === 'GATE' || uKey === 'DOOR') capabilities.push('OPEN', 'CLOSE', 'STOP');
-    }
-  } else {
-    capabilities = [...(defaultActionsByDeviceType[deviceType] ?? [])];
-  }
-
-  const supported = new Set<string>();
-  for (const capability of capabilities) {
-    const normalized = String(capability).trim().toUpperCase();
-    if ((sceneActionCodes as readonly string[]).includes(normalized)) {
-      supported.add(normalized);
-    } else {
-      for (const action of actionsByAttribute[String(capability).trim().toLowerCase()] ?? []) supported.add(action);
-    }
-  }
-  supported.add('SET_STATE');
-  return actionOptions.filter((option) => supported.has(option.code) && (allowedTypes.length === 0 || (allowedTypes as readonly string[]).includes(option.code)));
+  return getDeviceActions(device).filter((option) => allowedTypes.length === 0 || (allowedTypes as readonly string[]).includes(option.code));
 }
 
 export function sceneActionsToDraft(actions: SceneActionResponse[]): DraftSceneAction[] {
@@ -146,12 +99,11 @@ export function formatSceneAction(action: SceneActionResponse, devices?: AnyDevi
     const parsed = typeof action.value === 'string' ? (() => { try { return JSON.parse(action.value); } catch { return action.value; } })() : action.value;
     return formatMultiActionSummary(action.action, parsed, devices, action.targetDeviceId);
   }
-  const label = actionOptions.find((option) => option.code === action.action)?.label ?? action.action;
+  const label = actionLabel(action.action);
   if (action.value == null || action.value === '') return label;
-  if (action.action === 'SET_BRIGHTNESS' || action.action === 'SET_SPEED') return `${label}: ${action.value}%`;
-  if (action.action === 'SET_TEMPERATURE') return `${label}: ${action.value}°C`;
+  const key = SCENE_VALUE_KEY[action.action];
+  if (key) return `${label}: ${describeActionValue(action.action, { [key]: action.value })}`;
   const act = action.action as string;
   if (act === 'SET_COLOR' || act === 'SET_RGB') return `${label}: ${action.value}`;
-  if (act === 'SET_FAN' || act === 'SET_MODE') return `${label}: ${action.value}`;
   return `${label}: ${typeof action.value === 'object' ? JSON.stringify(action.value) : action.value}`;
 }

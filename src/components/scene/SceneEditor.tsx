@@ -6,6 +6,7 @@ import {
   type DraftSceneAction,
   type AnyDevice,
   buildSceneActionInput,
+  getSceneDeviceActions,
   sceneActionsToDraft,
 } from './sceneActions';
 import { Icon, type IconName } from '../ui/LucideIcon';
@@ -19,6 +20,7 @@ import type { RoomResponse } from '../../types/room';
 import type { Schedule } from '../../types/schedule';
 import { notify } from '../ui/notify';
 import { buildSceneTemplate, type SceneTemplateKey } from './sceneTemplates';
+import { AC_FAN_SPEEDS, AC_MODES, FAN_SPEED_LEVELS, SCENE_VALUE_KEY, actionLabel, describeActionValue } from '../deviceActionOptions';
 
 interface SceneEditorProps {
   scene?: SceneResponse | null;
@@ -67,6 +69,44 @@ export const COLOR_SWATCHES = [
   '#f06292',
 ];
 
+const SCENE_DEFAULT_VALUES: Record<string, string> = {
+  SET_BRIGHTNESS: '80',
+  SET_RGB: '#ffd54f',
+  SET_COLOR: '#ffd54f',
+  SET_TEMPERATURE: '24',
+  SET_SPEED: '2',
+  SET_FAN: 'AUTO',
+  SET_MODE: 'COOL',
+  SET_ANGLE: '90',
+};
+
+/** One-of choice for a scene value (fan speed, AC mode…). */
+function SceneValueChoices({ label, options, value, onSelect }: {
+  label: string;
+  options: { value: string | number; label: string }[];
+  value: string;
+  onSelect: (value: string) => void;
+}) {
+  return (
+    <div>
+      <span className="text-[11px] font-semibold text-[var(--secondary)] block mb-1">{label}</span>
+      <div className="detail-segments" role="group" aria-label={label}>
+        {options.map((opt) => (
+          <button
+            key={String(opt.value)}
+            type="button"
+            aria-pressed={value.toUpperCase() === String(opt.value)}
+            className={value.toUpperCase() === String(opt.value) ? 'active' : ''}
+            onClick={() => onSelect(String(opt.value))}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function formatActionSummary(
   act: DraftSceneAction,
   _dev?: DeviceSummary
@@ -83,24 +123,9 @@ export function formatActionSummary(
     return `Đổi màu RGB ${act.value || '#FFCC00'}`;
   }
   if (code === 'SET_TEMPERATURE') return `Nhiệt độ ${act.value || '24'}°C`;
-  if (code === 'SET_MODE') {
-    const modes: Record<string, string> = {
-      COOL: 'Làm lạnh',
-      DRY: 'Hút ẩm',
-      HEAT: 'Sưởi ấm',
-      AUTO: 'Tự động',
-    };
-    return `Chế độ ${modes[act.value] || act.value}`;
-  }
-  if (code === 'SET_SPEED' || code === 'SET_FAN') {
-    const speeds: Record<string, string> = {
-      AUTO: 'Tự động',
-      LOW: 'Tốc độ thấp',
-      MEDIUM: 'Tốc độ vừa',
-      HIGH: 'Tốc độ cao',
-    };
-    return `Quạt gió: ${speeds[act.value] || act.value}`;
-  }
+  const key = SCENE_VALUE_KEY[code];
+  if (key) return `${actionLabel(code)}: ${describeActionValue(code, { [key]: act.value })}`;
+  if (code !== 'SET_STATE' && !act.value) return actionLabel(code);
   return act.value ? `${code} · ${act.value}` : code;
 }
 
@@ -786,11 +811,10 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                       const isMissingDevice = !dev && !act.deviceId;
                       const isDeletedDevice = !dev && Boolean(act.deviceId);
 
-                      const devType = (dev?.deviceType || '').toUpperCase();
-                      const isLight = devType.includes('LIGHT') || devType.includes('LED') || devType.includes('LAMP');
-                      const isAc = devType.includes('AC') || devType.includes('AIR');
-                      const isGate = devType.includes('GATE') || devType.includes('DOOR') || devType.includes('COVER');
-                      const isFan = devType.includes('FAN');
+                      // SET_RGB and SET_COLOR do the same thing: one "Màu" chip is enough.
+                      const commands = getSceneDeviceActions(dev).filter(
+                        (o, _i, all) => o.code !== 'SET_STATE' && !(o.code === 'SET_COLOR' && all.some((x) => x.code === 'SET_RGB'))
+                      );
 
                       const iconName: IconName = getFigmaIconForDevice(act.action, dev?.name);
 
@@ -958,148 +982,25 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                                   </label>
 
                                   <div className="command-chips-row">
-                                    {isLight && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'TURN_ON' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'TURN_ON', value: '' } : a))}
-                                        >
-                                          Bật
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'TURN_OFF' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'TURN_OFF', value: '' } : a))}
-                                        >
-                                          Tắt
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'TOGGLE' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'TOGGLE', value: '' } : a))}
-                                        >
-                                          Đổi bật ⇄ tắt
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'SET_BRIGHTNESS' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'SET_BRIGHTNESS', value: /^\d+$/.test(a.value) ? a.value : '80' } : a))}
-                                        >
-                                          Độ sáng
-                                        </button>
-                                        {(devType.includes('RGB') || devType.includes('LED_RGB')) && (
-                                          <button
-                                            type="button"
-                                            className={`command-chip ${act.action === 'SET_RGB' || act.action === 'SET_COLOR' ? 'active' : ''}`}
-                                            onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'SET_RGB', value: a.value && a.value.startsWith('#') ? a.value : '#ffd54f' } : a))}
-                                          >
-                                            Màu RGB
-                                          </button>
-                                        )}
-                                      </>
-                                    )}
-
-                                    {isAc && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'TURN_ON' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'TURN_ON', value: '' } : a))}
-                                        >
-                                          Bật
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'TURN_OFF' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'TURN_OFF', value: '' } : a))}
-                                        >
-                                          Tắt
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'SET_TEMPERATURE' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'SET_TEMPERATURE', value: a.value || '24' } : a))}
-                                        >
-                                          Nhiệt độ
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'SET_MODE' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'SET_MODE', value: a.value || 'COOL' } : a))}
-                                        >
-                                          Chế độ
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'SET_SPEED' || act.action === 'SET_FAN' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'SET_SPEED', value: a.value || 'AUTO' } : a))}
-                                        >
-                                          Quạt
-                                        </button>
-                                      </>
-                                    )}
-
-                                    {isGate && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'OPEN' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'OPEN', value: '' } : a))}
-                                        >
-                                          Mở
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'STOP' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'STOP', value: '' } : a))}
-                                        >
-                                          Dừng
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'CLOSE' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'CLOSE', value: '' } : a))}
-                                        >
-                                          Đóng
-                                        </button>
-                                      </>
-                                    )}
-
-                                    {!isLight && !isAc && !isGate && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'TURN_ON' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'TURN_ON', value: '' } : a))}
-                                        >
-                                          Bật
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'TURN_OFF' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'TURN_OFF', value: '' } : a))}
-                                        >
-                                          Tắt
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className={`command-chip ${act.action === 'TOGGLE' ? 'active' : ''}`}
-                                          onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'TOGGLE', value: '' } : a))}
-                                        >
-                                          Đổi bật ⇄ tắt
-                                        </button>
-                                        {isFan && (
-                                          <button
-                                            type="button"
-                                            className={`command-chip ${act.action === 'SET_SPEED' ? 'active' : ''}`}
-                                            onClick={() => setActions((p) => p.map((a, i) => i === idx ? { ...a, action: 'SET_SPEED', value: a.value || '50' } : a))}
-                                          >
-                                            Tốc độ
-                                          </button>
-                                        )}
-                                      </>
-                                    )}
+                                    {commands.map((opt) => (
+                                      <button
+                                        key={opt.code}
+                                        type="button"
+                                        aria-pressed={act.action === opt.code}
+                                        className={`command-chip ${act.action === opt.code ? 'active' : ''}`}
+                                        onClick={() =>
+                                          setActions((p) =>
+                                            p.map((a, i) =>
+                                              i === idx && a.action !== opt.code
+                                                ? { ...a, action: opt.code, value: SCENE_DEFAULT_VALUES[opt.code] ?? '' }
+                                                : a
+                                            )
+                                          )
+                                        }
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    ))}
                                   </div>
                                 </div>
 
@@ -1271,67 +1172,45 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                                 )}
 
                                 {act.action === 'SET_MODE' && (
-                                  <div>
-                                    <label className="text-[11px] font-semibold text-[var(--secondary)] block mb-1">
-                                      Chế độ điều hòa
-                                    </label>
-                                    <div className="detail-segments">
-                                      {[
-                                        ['COOL', 'Lạnh'],
-                                        ['DRY', 'Hút ẩm'],
-                                        ['HEAT', 'Sưởi'],
-                                        ['AUTO', 'Tự động'],
-                                      ].map(([modeCode, modeLabel]) => (
-                                        <button
-                                          key={modeCode}
-                                          type="button"
-                                          className={
-                                            (act.value || 'COOL') === modeCode ? 'active' : ''
-                                          }
-                                          onClick={() =>
-                                            setActions((p) =>
-                                              p.map((a, i) =>
-                                                i === idx ? { ...a, value: modeCode } : a
-                                              )
-                                            )
-                                          }
-                                        >
-                                          {modeLabel}
-                                        </button>
-                                      ))}
-                                    </div>
-                                  </div>
+                                  <SceneValueChoices label="Chế độ điều hòa" options={AC_MODES} value={act.value || 'COOL'}
+                                    onSelect={(v) => setActions((p) => p.map((a, i) => (i === idx ? { ...a, value: v } : a)))} />
                                 )}
 
-                                {(act.action === 'SET_SPEED' || act.action === 'SET_FAN') && (
+                                {act.action === 'SET_FAN' && (
+                                  <SceneValueChoices label="Tốc độ quạt gió" options={AC_FAN_SPEEDS} value={act.value || 'AUTO'}
+                                    onSelect={(v) => setActions((p) => p.map((a, i) => (i === idx ? { ...a, value: v } : a)))} />
+                                )}
+
+                                {act.action === 'SET_SPEED' && (
+                                  <SceneValueChoices label="Tốc độ quạt" options={FAN_SPEED_LEVELS} value={act.value || '2'}
+                                    onSelect={(v) => setActions((p) => p.map((a, i) => (i === idx ? { ...a, value: v } : a)))} />
+                                )}
+
+                                {act.action === 'SET_ANGLE' && (
                                   <div>
                                     <label className="text-[11px] font-semibold text-[var(--secondary)] block mb-1">
-                                      Tốc độ quạt
+                                      Góc mở cửa
                                     </label>
-                                    <div className="detail-segments">
-                                      {[
-                                        ['AUTO', 'Tự động'],
-                                        ['LOW', 'Thấp'],
-                                        ['MEDIUM', 'Vừa'],
-                                        ['HIGH', 'Cao'],
-                                      ].map(([spdCode, spdLabel]) => (
-                                        <button
-                                          key={spdCode}
-                                          type="button"
-                                          className={
-                                            (act.value || 'AUTO') === spdCode ? 'active' : ''
-                                          }
-                                          onClick={() =>
-                                            setActions((p) =>
-                                              p.map((a, i) =>
-                                                i === idx ? { ...a, value: spdCode } : a
-                                              )
-                                            )
-                                          }
-                                        >
-                                          {spdLabel}
-                                        </button>
-                                      ))}
+                                    <div className="stepper-row">
+                                      <button
+                                        type="button"
+                                        className="stepper-btn"
+                                        aria-label="Giảm góc"
+                                        disabled={Number(act.value || 90) <= 0}
+                                        onClick={() => setActions((p) => p.map((a, i) => (i === idx ? { ...a, value: String(Math.max(0, Number(a.value || 90) - 10)) } : a)))}
+                                      >
+                                        −
+                                      </button>
+                                      <span className="stepper-value">{act.value || 90}°</span>
+                                      <button
+                                        type="button"
+                                        className="stepper-btn"
+                                        aria-label="Tăng góc"
+                                        disabled={Number(act.value || 90) >= 90}
+                                        onClick={() => setActions((p) => p.map((a, i) => (i === idx ? { ...a, value: String(Math.min(90, Number(a.value || 90) + 10)) } : a)))}
+                                      >
+                                        +
+                                      </button>
                                     </div>
                                   </div>
                                 )}
@@ -1422,9 +1301,9 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
             selectedDeviceId={actions[pickingDeviceForIndex]?.deviceId}
             onSelect={(selectedDev) => {
               const idx = pickingDeviceForIndex;
-              const type = (selectedDev.deviceType || '').toUpperCase();
-              let nextAction = 'TURN_ON';
-              if (type.includes('GATE') || type.includes('DOOR')) nextAction = 'OPEN';
+              // First command the device really has (OPEN for a gate or the "Cổng trượt" CURTAIN).
+              const first = getSceneDeviceActions(selectedDev).find((o) => o.code !== 'SET_STATE');
+              const nextAction = first?.code ?? 'TURN_ON';
 
               setActions((prev) =>
                 prev.map((a, i) =>
@@ -1432,7 +1311,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                     ? {
                         deviceId: selectedDev.id,
                         action: nextAction,
-                        value: '',
+                        value: SCENE_DEFAULT_VALUES[nextAction] ?? '',
                       }
                     : a
                 )

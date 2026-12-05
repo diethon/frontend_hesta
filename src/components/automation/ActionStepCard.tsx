@@ -9,7 +9,8 @@ import { DurationInput } from './DurationInput';
 import { Icon, type IconName } from '../ui/LucideIcon';
 import { PickerField } from './PickerField';
 import { StepperInput } from './StepperInput';
-import { getDeviceActions, type ActionOption } from '../deviceActionOptions';
+import { AC_FAN_SPEEDS, AC_MODES, FAN_SPEED_LEVELS, describeActionValue, getDeviceActions, type ActionOption } from '../deviceActionOptions';
+import { actionLabels } from './ruleLabels';
 import { getFigmaIconForDevice, getFigmaIconForScene } from '../scene/ScenePage';
 
 export interface ActionStepCardProps {
@@ -73,14 +74,43 @@ function formatCommand(act: RuleActionInput, device?: DeviceSummary, scene?: Sce
     const temp = act.parameters?.temperature ?? 26;
     return `Đặt nhiệt độ ${devName} thành ${temp}°C`;
   }
-  if (code === 'SET_SPEED') {
-    const spd = act.parameters?.speed ?? 50;
-    return `Đặt tốc độ ${devName} thành ${spd}%`;
-  }
+  if (code === 'SET_SPEED') return `Đặt tốc độ ${devName} thành ${describeActionValue(code, act.parameters)}`;
+  if (code === 'SET_FAN') return `Đặt quạt gió ${devName}: ${describeActionValue(code, act.parameters)}`;
+  if (code === 'SET_MODE') return `Đặt chế độ ${devName}: ${describeActionValue(code, act.parameters)}`;
+  if (code === 'SET_ANGLE') return `Mở ${devName} một góc ${describeActionValue(code, act.parameters)}`;
   if (code === 'SET_STATE') {
     return `Đặt trạng thái tùy chỉnh ${devName}`;
   }
-  return `${code} ${devName}`;
+  return `${actionLabels[code] || code} ${devName}`;
+}
+
+function ChoiceRow<T extends string | number>({ label, options, value, onSelect }: {
+  label: string;
+  options: { value: T; label: string }[];
+  value: unknown;
+  onSelect: (value: T) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <span className="text-[11px] font-bold text-[var(--secondary)] uppercase tracking-wider block">{label}</span>
+      <div className="command-chips-row" role="group" aria-label={label}>
+        {options.map((opt) => {
+          const isSelected = String(value).toUpperCase() === String(opt.value);
+          return (
+            <button
+              key={String(opt.value)}
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => onSelect(opt.value)}
+              className={`command-chip ${isSelected ? 'active' : ''}`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export const ActionStepCard: React.FC<ActionStepCardProps> = ({
@@ -172,7 +202,13 @@ export const ActionStepCard: React.FC<ActionStepCardProps> = ({
     } else if (code === 'SET_TEMPERATURE') {
       nextParams = { temperature: 26 };
     } else if (code === 'SET_SPEED') {
-      nextParams = { speed: 50 };
+      nextParams = { speed: 2 };
+    } else if (code === 'SET_FAN') {
+      nextParams = { fan: 'AUTO' };
+    } else if (code === 'SET_MODE') {
+      nextParams = { mode: 'COOL' };
+    } else if (code === 'SET_ANGLE') {
+      nextParams = { angle: 90 };
     } else if (code === 'SET_STATE') {
       nextParams = { state: 'ON' };
     } else if (opt && opt.parameterKey && opt.defaultValue) {
@@ -419,38 +455,6 @@ export const ActionStepCard: React.FC<ActionStepCardProps> = ({
             </div>
           )}
 
-          {/* Gate Command Specific Buttons */}
-          {!isSceneStep && (action.action === 'OPEN' || action.action === 'CLOSE' || action.action === 'STOP') && (
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-[var(--secondary)] uppercase tracking-wider block">
-                Trạng thái cổng
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { code: 'OPEN', label: 'Mở (OPEN)', color: 'bg-emerald-600' },
-                  { code: 'STOP', label: 'Dừng (STOP)', color: 'bg-amber-600' },
-                  { code: 'CLOSE', label: 'Đóng (CLOSE)', color: 'bg-rose-600' },
-                ].map((g) => {
-                  const isSelected = action.action === g.code;
-                  return (
-                    <button
-                      key={g.code}
-                      type="button"
-                      onClick={() => onChange({ ...action, action: g.code, parameters: {} })}
-                      className={`py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                        isSelected
-                          ? `${g.color} text-white border-transparent shadow-xs`
-                          : 'bg-[var(--solid)] hover:bg-[var(--muted)] text-[var(--text)] border-[var(--border)]'
-                      }`}
-                    >
-                      {g.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
           {/* Brightness Slider */}
           {!isSceneStep && action.action === 'SET_BRIGHTNESS' && (
             <div className="space-y-2 p-3 rounded-2xl bg-[var(--solid)] border border-[var(--border)]">
@@ -533,24 +537,45 @@ export const ActionStepCard: React.FC<ActionStepCardProps> = ({
             </div>
           )}
 
-          {/* Speed Stepper */}
+          {/* Fan speed 1–3 (fan) / AC fan speed and mode: the firmware takes only these values */}
           {!isSceneStep && action.action === 'SET_SPEED' && (
+            <ChoiceRow
+              label="Tốc độ quạt"
+              options={FAN_SPEED_LEVELS}
+              value={action.parameters?.speed ?? 2}
+              onSelect={(speed) => onChange({ ...action, parameters: { ...action.parameters, speed } })}
+            />
+          )}
+          {!isSceneStep && action.action === 'SET_FAN' && (
+            <ChoiceRow
+              label="Tốc độ quạt gió"
+              options={AC_FAN_SPEEDS}
+              value={action.parameters?.fan ?? 'AUTO'}
+              onSelect={(fan) => onChange({ ...action, parameters: { ...action.parameters, fan } })}
+            />
+          )}
+          {!isSceneStep && action.action === 'SET_MODE' && (
+            <ChoiceRow
+              label="Chế độ"
+              options={AC_MODES}
+              value={action.parameters?.mode ?? 'COOL'}
+              onSelect={(mode) => onChange({ ...action, parameters: { ...action.parameters, mode } })}
+            />
+          )}
+
+          {/* Door angle: the servo door opens 0–90° */}
+          {!isSceneStep && action.action === 'SET_ANGLE' && (
             <div className="space-y-1.5">
               <label className="text-[11px] font-bold text-[var(--secondary)] uppercase tracking-wider block">
-                Tốc độ (%)
+                Góc mở (°)
               </label>
               <StepperInput
-                value={Number(action.parameters?.speed ?? 50)}
-                min={1}
-                max={100}
-                step={5}
-                unit="%"
-                onChange={(val) =>
-                  onChange({
-                    ...action,
-                    parameters: { ...action.parameters, speed: val },
-                  })
-                }
+                value={Number(action.parameters?.angle ?? 90)}
+                min={0}
+                max={90}
+                step={10}
+                unit="°"
+                onChange={(angle) => onChange({ ...action, parameters: { ...action.parameters, angle } })}
               />
             </div>
           )}

@@ -8,7 +8,7 @@ const source = readFileSync(new URL('../src/components/automation/ruleDraft.ts',
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
 const module = { exports: {} };
 new Function('module', 'exports', outputText)(module, module.exports);
-const { validateRuleDraft, conditionAttributesFor, fitConditionToDevice } = module.exports;
+const { validateRuleDraft, conditionAttributesFor, fitConditionToDevice, findRuleConflict } = module.exports;
 
 const turnOn = [{ deviceId: 'd1', action: 'TURN_ON', parameters: {}, order: 0 }];
 
@@ -68,5 +68,24 @@ test('picking another device resets a reading it does not report', () => {
   const motion = fitConditionToDevice(temp, { deviceType: 'MOTION_SENSOR', sensor: true });
   assert.deepEqual([motion.attribute, motion.operator, motion.expectedValue], ['motion', 'EQ', true]);
   const smoke = fitConditionToDevice(temp, { deviceType: 'SMOKE_SENSOR', sensor: true });
-  assert.deepEqual([smoke.attribute, smoke.operator, smoke.expectedValue], ['smoke', 'GT', 300]);
+  assert.deepEqual([smoke.attribute, smoke.operator, smoke.expectedValue], ['smoke', 'EQ', true]);
+});
+
+test('findRuleConflict blocks repeated, clashing and self-triggering steps', () => {
+  const cond = (deviceId, attribute, expectedValue, operator = 'EQ') => ({ deviceId, attribute, operator, expectedValue, logicalOperator: 'AND', order: 0 });
+  const act = (deviceId, action, parameters = {}) => ({ deviceId, action, parameters, order: 0 });
+  const wait = { action: 'DELAY', parameters: { seconds: 5 }, order: 0 };
+
+  assert.equal(findRuleConflict([cond('t', 'temperature', 30, 'GT')], [act('fan', 'TURN_ON')]), null);
+  assert.match(findRuleConflict([cond('t', 'temperature', 30, 'GT'), cond('t', 'temperature', 30, 'GT')], [act('fan', 'TURN_ON')]), /Điều kiện 2 trùng với điều kiện 1/);
+
+  assert.match(findRuleConflict([], [act('fan', 'TURN_ON'), act('fan', 'TURN_ON')]), /Hành động 2 trùng với hành động 1/);
+  assert.match(findRuleConflict([], [act('fan', 'TURN_ON'), act('fan', 'TURN_OFF')]), /mâu thuẫn/);
+  assert.match(findRuleConflict([], [act('l', 'SET_BRIGHTNESS', { level: 50 }), act('l', 'SET_BRIGHTNESS', { level: 80 })]), /mâu thuẫn/);
+  // A wait in between makes it a sequence; other devices and other settings never clash.
+  assert.equal(findRuleConflict([], [act('fan', 'TURN_ON'), wait, act('fan', 'TURN_OFF')]), null);
+  assert.equal(findRuleConflict([], [act('fan', 'TURN_ON'), act('fan', 'SET_SPEED', { speed: 2 }), act('ac', 'TURN_ON')]), null);
+
+  assert.match(findRuleConflict([cond('fan', 'power', true)], [act('fan', 'TURN_OFF')]), /chính thiết bị ở điều kiện 1/);
+  assert.equal(findRuleConflict([cond('fan', 'power', true)], [act('fan', 'SET_SPEED', { speed: 3 })]), null);
 });
