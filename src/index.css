@@ -1042,7 +1042,11 @@ textarea:disabled {
 }
 
 .voice-overlay {
-  animation: voiceOverlayIn 0.2s ease-out;
+  animation: voiceOverlayIn 0.18s ease-out;
+}
+
+.voice-modal {
+  animation: voiceModalIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 @keyframes voiceOverlayIn {
