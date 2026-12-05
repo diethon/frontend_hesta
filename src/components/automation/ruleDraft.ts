@@ -79,16 +79,6 @@ export function templateToDraft(template: AutomationTemplate): RuleDraftParts {
         conditions: [{ attribute: 'motion', operator: 'EQ', expectedValue: true, logicalOperator: 'AND', order: 0 }],
         actions: [turnOn()],
       };
-    case 'EVENT': {
-      const isDoor = template.id === 'door-ac';
-      const eventCode = template.sampleCondition?.expected || (isDoor ? 'DOOR_OPENED' : 'GAS_LEAK_DETECTED');
-      const actionCode = template.sampleAction?.action || (isDoor ? 'TURN_OFF' : 'TURN_ON');
-      return {
-        triggerType: 'EVENT',
-        conditions: [{ attribute: 'eventType', operator: 'EQ', expectedValue: eventCode, logicalOperator: 'AND', order: 0 }],
-        actions: [{ action: actionCode, parameters: {}, order: 0 }],
-      };
-    }
     default:
       return { triggerType: 'SCHEDULE', conditions: [], actions: [turnOn()] };
   }

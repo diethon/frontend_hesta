@@ -747,10 +747,10 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
                 </div>
 
                 {/* Segmented Control: switching type starts that type's conditions over (they do not carry across). */}
-                <div className="grid grid-cols-3 gap-1 bg-[var(--solid)] p-1 rounded-2xl border border-[var(--border)]">
+                {/* EVENT is no longer offered for new rules; existing EVENT rules still open in the EVENT sub-view below. */}
+                <div className="grid grid-cols-2 gap-1 bg-[var(--solid)] p-1 rounded-2xl border border-[var(--border)]">
                   {[
                     { id: 'SENSOR', label: 'Cảm biến', icon: 'activity' as IconName },
-                    { id: 'EVENT', label: 'Sự kiện', icon: 'zap' as IconName },
                     { id: 'SCHEDULE', label: 'Lịch giờ', icon: 'clock' as IconName },
                   ].map((tab) => {
                     const isSelected = triggerType === tab.id;
@@ -764,11 +764,7 @@ export const RuleEditorPanel: React.FC<RuleEditorPanelProps> = ({
                           setTriggerType(tab.id as typeof triggerType);
                           markDirty();
                           setHasLegacyMixedOp(false);
-                          setConditions(
-                            tab.id === 'EVENT'
-                              ? [{ attribute: 'eventType', operator: 'EQ', expectedValue: 'EVENT', logicalOperator: 'AND', order: 0 }]
-                              : [],
-                          );
+                          setConditions([]);
                           setExpandedCondIndex(null);
                         }}
                         className={`py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
