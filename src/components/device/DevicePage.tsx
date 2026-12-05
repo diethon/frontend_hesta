@@ -14,6 +14,7 @@ import {
   Power,
   Thermometer,
   Search,
+  Star,
   X,
 } from 'lucide-react';
 import { Icon } from '../home/HomeIcons';
@@ -31,6 +32,7 @@ import {
   getDevicesByHome,
   sendDeviceCommand,
   sendManualPowerCommand,
+  setDeviceFavorite,
   homeDevicesKey,
 } from '../../services/deviceApi';
 import { getRooms } from '../../services/roomApi';
@@ -253,6 +255,8 @@ function DevicesDeviceCard({
   onToggle,
   onOpen,
   onGateCommand,
+  onToggleFavorite,
+  favoritePending,
 }: {
   device: UIMappedDevice;
   grouped: boolean;
@@ -260,6 +264,8 @@ function DevicesDeviceCard({
   onToggle: (deviceId: string) => void;
   onOpen: () => void;
   onGateCommand: (cmd: 'Mở' | 'Dừng' | 'Đóng') => void;
+  onToggleFavorite: (device: UIMappedDevice) => void;
+  favoritePending: boolean;
 }) {
   const rawGateState = device.raw?.currentState?.state;
   const [prevRawGateState, setPrevRawGateState] = useState(rawGateState);
@@ -290,6 +296,7 @@ function DevicesDeviceCard({
     device.manualOverrideUntil
   );
   const isViewOnly = device.accessLevel === 'VIEW' || device.raw?.accessLevel === 'VIEW';
+  const isFavorite = device.raw?.isFavorite === true;
 
   const colorClass = getDeviceTypeColorClass(device.type);
   const isRgbLight = isRgbLightDevice(device.raw);
@@ -320,26 +327,42 @@ function DevicesDeviceCard({
         device.offline ? 'offline' : ''
       }`}
       style={cardAmbientBg ? { backgroundImage: cardAmbientBg } : undefined}
-      tabIndex={0}
-      role="button"
-      aria-label={`${device.name}, ${device.room}, ${device.status}`}
       onClick={onOpen}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onOpen();
-        }
-      }}
     >
       <div className="device-top">
         <div className="device-copy device-card-header-copy">
-          <h3 title={device.name}>{device.name}</h3>
+          <h3 title={device.name}>
+            <button
+              type="button"
+              className="block max-w-full cursor-pointer truncate rounded text-left focus-visible:outline-2 focus-visible:outline-primary"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpen();
+              }}
+            >
+              {device.name}
+            </button>
+          </h3>
           {!device.offline && device.status !== 'Ngoại tuyến' && (
             <p>{device.status}</p>
           )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            className={`grid size-11 cursor-pointer place-items-center rounded-xl hover:bg-sidebar-hover focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60 ${isFavorite ? 'bg-info-soft text-info' : 'text-muted'}`}
+            aria-label={`Yêu thích ${device.name}`}
+            aria-pressed={isFavorite}
+            title={isFavorite ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'}
+            disabled={favoritePending}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleFavorite(device);
+            }}
+          >
+            <Star size={18} fill={isFavorite ? 'currentColor' : 'none'} aria-hidden="true" />
+          </button>
           {isRgbLight && rgbHex && (
             <span
               data-rgb-indicator="true"
@@ -693,6 +716,7 @@ export const DevicePage: React.FC = () => {
     return [];
   });
   const [localPower, setLocalPower] = useState<Record<string, boolean>>({});
+  const [pendingFavorites, setPendingFavorites] = useState<ReadonlySet<string>>(() => new Set());
   const [localBrightness, setLocalBrightness] = useState<
     Record<string, number>
   >({});
@@ -976,19 +1000,24 @@ export const DevicePage: React.FC = () => {
       const initialEnergy = getInitialDeviceEnergyData(homeId);
       setEnergySnapshot({ homeId, data: initialEnergy });
       try {
-        const [roomsData, devicesData] = await Promise.all([
+        const [roomsData] = await Promise.all([
           getRooms(homeId).catch((err) => {
             console.error('Lỗi tải danh sách phòng:', err);
             return [];
           }),
-          getDevicesByHome(homeId).catch((err) => {
-            if (active) setError(getErrorMessage(err, 'Lỗi tải danh sách thiết bị'));
-            return [];
-          }),
+          getDevicesByHome(homeId)
+            .then((data) => {
+              if (active) setDevices(data || []);
+            })
+            .catch((err) => {
+              if (active) {
+                setError(getErrorMessage(err, 'Lỗi tải danh sách thiết bị'));
+                setDevices([]);
+              }
+            }),
         ]);
         if (active) {
           setRooms(roomsData || []);
-          setDevices(devicesData || []);
           setLoading(false);
           void fetchEnergy();
         }
@@ -1001,6 +1030,32 @@ export const DevicePage: React.FC = () => {
       active = false;
     };
   }, [homeId, fetchEnergy]);
+
+  const handleToggleFavorite = useCallback(async (device: UIMappedDevice) => {
+    const visit = activeVisit.current;
+    if (!homeId || visit?.homeId !== homeId || pendingFavorites.has(device.id)) return;
+    const favorite = device.raw?.isFavorite !== true;
+    setPendingFavorites((current) => new Set(current).add(device.id));
+    try {
+      const updated = await setDeviceFavorite(homeId, device.id, favorite);
+      if (activeVisit.current !== visit) return;
+      setDevices((current) => current.map((item) =>
+        item.id === device.id ? { ...item, isFavorite: updated.isFavorite } : item
+      ));
+      notify.success(updated.isFavorite ? 'Đã thêm vào thiết bị yêu thích' : 'Đã bỏ khỏi thiết bị yêu thích');
+    } catch (err: unknown) {
+      if (activeVisit.current === visit) {
+        notify.error(getErrorMessage(err, 'Không cập nhật được thiết bị yêu thích'));
+        void fetchDevices(true, { refreshEnergy: false });
+      }
+    } finally {
+      setPendingFavorites((current) => {
+        const remaining = new Set(current);
+        remaining.delete(device.id);
+        return remaining;
+      });
+    }
+  }, [homeId, pendingFavorites, fetchDevices]);
 
   // Toggle power handler
   const handleTogglePower = useCallback(async (deviceId: string) => {
@@ -1614,6 +1669,8 @@ export const DevicePage: React.FC = () => {
                       onToggle={handleTogglePower}
                       onOpen={() => setSelectedDevice(device)}
                       onGateCommand={(cmd) => handleGateCommand(device.id, cmd)}
+                      onToggleFavorite={handleToggleFavorite}
+                      favoritePending={pendingFavorites.has(device.id)}
                     />
                   ))}
                 </div>

@@ -52,6 +52,7 @@ export interface DeviceResponse {
   updatedAt?: string;
   settings?: Record<string, any>;
   accessLevel?: 'NONE' | 'VIEW' | 'CONTROL';
+  isFavorite?: boolean | null;
 }
 
 export interface DeviceUpdateRequest {

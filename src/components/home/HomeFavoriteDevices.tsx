@@ -82,10 +82,10 @@ export const HomeFavoriteDevices: React.FC<HomeFavoriteDevicesProps> = ({
     }
   }
 
-  // Filter devices by accessLevel & selected room, and keep deterministic stable order
+  // Keep favorites visible to the user in the selected room, in stable order.
   const filteredRawDevices = devices
     .filter((d) => {
-      if (d.accessLevel === 'NONE') return false;
+      if (d.isFavorite !== true || d.accessLevel === 'NONE') return false;
       if (!selectedRoomId) return true;
       if (selectedRoomId === '__unassigned__') return !d.roomId;
       return d.roomId === selectedRoomId;
@@ -293,10 +293,7 @@ export const HomeFavoriteDevices: React.FC<HomeFavoriteDevicesProps> = ({
   return (
     <section className="devices">
       <div className="section-head">
-        <div>
-          <span className="eyebrow">YÊU THÍCH</span>
-          <h2>Thiết bị của bạn</h2>
-        </div>
+        <h2>Thiết bị yêu thích</h2>
 
         <button
           type="button"
@@ -315,11 +312,11 @@ export const HomeFavoriteDevices: React.FC<HomeFavoriteDevicesProps> = ({
             <Icon name="grid" size={24} />
           </div>
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-[var(--text)]">Không có thiết bị nào</h3>
+            <h3 className="text-sm font-bold text-[var(--text)]">Chưa có thiết bị yêu thích</h3>
             <p className="text-xs text-[var(--secondary)]">
               {selectedRoomId
-                ? 'Không tìm thấy thiết bị nào trong phòng đã chọn.'
-                : 'Chưa có thiết bị nào trong ngôi nhà này.'}
+                ? 'Phòng đã chọn chưa có thiết bị yêu thích.'
+                : 'Chọn biểu tượng ngôi sao trong danh sách Thiết bị để ghim thiết bị lên Home.'}
             </p>
           </div>
           <button
@@ -327,8 +324,7 @@ export const HomeFavoriteDevices: React.FC<HomeFavoriteDevicesProps> = ({
             onClick={handleSeeAll}
             className="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
           >
-            <Icon name="plus" size={14} />
-            <span>Quản lý thiết bị</span>
+            <span>Đến danh sách thiết bị</span>
           </button>
         </div>
       ) : (
