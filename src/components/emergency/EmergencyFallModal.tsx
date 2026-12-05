@@ -13,15 +13,20 @@ import {
   AI_VIDEO_FEED_URL,
   fallDetectionService,
   type FallIncidentDTO,
-  type FallIncidentType,
 } from '../../services/fallDetectionService';
 import { Client } from '@stomp/stompjs';
 import { getRealtimeWebSocketUrl } from '../../services/apiClient';
 import { useAppSelector } from '../../store/hooks';
-import { selectAccessToken } from '../../store/selectors';
+import { selectAccessToken, selectCurrentUser } from '../../store/selectors';
 
 export const EmergencyFallModal: React.FC = () => {
   const accessToken = useAppSelector(selectAccessToken);
+  const user = useAppSelector(selectCurrentUser);
+  if (!accessToken || user?.platformRole !== 'USER') return null;
+  return <EmergencyFallSession key={user.id} accessToken={accessToken} />;
+};
+
+const EmergencyFallSession: React.FC<{ accessToken: string }> = ({ accessToken }) => {
   const [activeIncident, setActiveIncident] = useState<FallIncidentDTO | null>(null);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [countdown, setCountdown] = useState<number>(30);
@@ -33,7 +38,6 @@ export const EmergencyFallModal: React.FC = () => {
   const oscRef = useRef<OscillatorNode | null>(null);
   const gainRef = useRef<GainNode | null>(null);
   const sirenIntervalRef = useRef<number | null>(null);
-  const stompClientRef = useRef<Client | null>(null);
 
   // --- Global Browser Autoplay Policy Unlocker ---
   useEffect(() => {
@@ -127,6 +131,13 @@ export const EmergencyFallModal: React.FC = () => {
     }
   }, []);
 
+  useEffect(() => () => {
+    stopSiren();
+    const audioContext = audioCtxRef.current;
+    audioCtxRef.current = null;
+    if (audioContext) void audioContext.close();
+  }, [stopSiren]);
+
   // Mute toggle effect
   useEffect(() => {
     if (isMuted) {
@@ -138,87 +149,51 @@ export const EmergencyFallModal: React.FC = () => {
 
   // --- STOMP WebSocket Subscription to Backend Spring Boot ---
   useEffect(() => {
-    // The backend only accepts authenticated sockets and delivers incidents to members of the affected home.
-    if (!accessToken) return;
-    const wsUrl = getRealtimeWebSocketUrl();
+    let disposed = false;
     const client = new Client({
-      brokerURL: wsUrl,
+      brokerURL: getRealtimeWebSocketUrl(),
       connectHeaders: { Authorization: `Bearer ${accessToken}` },
       reconnectDelay: 5000,
       debug: () => undefined,
       onConnect: () => {
+        if (disposed) return;
+        let receivedEvent = false;
+        const applyIncident = (incident: FallIncidentDTO | null) => {
+          setActiveIncident(incident);
+          if (incident) {
+            setCountdown(incident.countdownRemainingSec ?? 30);
+          } else {
+            setIsModalOpen(false);
+            stopSiren();
+          }
+        };
         client.subscribe('/user/topic/fall', (msg) => {
+          if (disposed) return;
           try {
             const data = JSON.parse(msg.body) as FallIncidentDTO;
-            if (data.state === 'FALSE_ALARM' || data.state === 'RESOLVED') {
-              setActiveIncident(null);
-              setIsModalOpen(false);
-              stopSiren();
-            } else {
-              setActiveIncident(data);
-              setCountdown(data.countdownRemainingSec ?? 30);
-              startSiren();
-            }
+            receivedEvent = true;
+            applyIncident(data.state === 'FALSE_ALARM' || data.state === 'RESOLVED' ? null : data);
           } catch (e) {
             console.error('Error parsing fall incident STOMP payload:', e);
           }
+        });
+        void fallDetectionService.getActiveIncidents().then((incidents) => {
+          if (!disposed && !receivedEvent) applyIncident(incidents[0] ?? null);
         });
       },
     });
 
     try {
       client.activate();
-      stompClientRef.current = client;
     } catch {
       // Ignored in offline demo mode
     }
 
     return () => {
+      disposed = true;
       void client.deactivate();
     };
-  }, [accessToken, startSiren, stopSiren]);
-
-  // --- Local AI Edge Engine Polling (Dual-Link Failover) ---
-  useEffect(() => {
-    const pollInterval = window.setInterval(async () => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      const status = await fallDetectionService.checkAiStatus();
-      if (status) {
-        if (status.alert && status.state === 'CONFIRMED_FALL') {
-          const resolvedType = (
-            status.incident_type && status.incident_type !== 'NONE'
-              ? status.incident_type
-              : 'ACCIDENTAL_FALL'
-          ) as FallIncidentType;
-          setActiveIncident((prev) => {
-            if (!prev) {
-              startSiren();
-              setCountdown(30);
-              return {
-                id: `local-fall-${Date.now()}`,
-                deviceId: 'cam_livingroom_01',
-                roomName: status.safe_zone || 'Toàn Cảnh Camera Quan Sát',
-                incidentType: resolvedType,
-                state: 'DETECTED',
-                confidenceScore: 0.96,
-                metrics: status.metrics,
-                snapshotUrl: AI_VIDEO_FEED_URL,
-              };
-            }
-            return {
-              ...prev,
-              incidentType: prev.incidentType || resolvedType,
-              metrics: status.metrics,
-            };
-          });
-        }
-        // Latch confirmed fall alerts even if the person later stands up (Medical Alarm Latching);
-        // alerts are cleared only when the user explicitly confirms safety or Backend sends FALSE_ALARM/RESOLVED.
-      }
-    }, 2500);
-
-    return () => clearInterval(pollInterval);
-  }, [startSiren]);
+  }, [accessToken, stopSiren]);
 
   // --- Collapse modal with Escape key back to SOS bubble ---
   useEffect(() => {
@@ -253,7 +228,6 @@ export const EmergencyFallModal: React.FC = () => {
   const handleDismiss = async () => {
     stopSiren();
     setIsModalOpen(false);
-    await fallDetectionService.dismissAiLocal();
     if (activeIncident) {
       await fallDetectionService.dismissIncident(activeIncident.id, 'Người dùng bấm xác nhận an toàn (Tôi ổn)');
     }
