@@ -309,7 +309,7 @@ export const getApertureInterlock = (
  */
 export const isAcDevice = (device: DeviceResponse): boolean => {
   if (!device) return false;
-  if (device.deviceType === 'AIR_CONDITIONER') return true;
+  if (device.deviceType === 'AIR_CONDITIONER' || device.deviceType === 'AC') return true;
 
   // Non-AC device types must never be misclassified as an AC
   if (device.deviceType && KNOWN_NON_AC_TYPES.has(device.deviceType)) {
