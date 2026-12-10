@@ -10,7 +10,6 @@ import {
   Minimize2,
 } from 'lucide-react';
 import {
-  AI_VIDEO_FEED_URL,
   fallDetectionService,
   type FallIncidentDTO,
 } from '../../services/fallDetectionService';
@@ -18,6 +17,7 @@ import { Client } from '@stomp/stompjs';
 import { getRealtimeWebSocketUrl } from '../../services/apiClient';
 import { useAppSelector } from '../../store/hooks';
 import { selectAccessToken, selectCurrentUser } from '../../store/selectors';
+import { FallCameraImage } from './FallCameraImage';
 
 export const EmergencyFallModal: React.FC = () => {
   const accessToken = useAppSelector(selectAccessToken);
@@ -32,6 +32,7 @@ const EmergencyFallSession: React.FC<{ accessToken: string }> = ({ accessToken }
   const [countdown, setCountdown] = useState<number>(30);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [showLiveStream, setShowLiveStream] = useState<boolean>(true);
+  const markStreamUnavailable = useCallback(() => setShowLiveStream(false), []);
 
   // Audio Context for synthesized siren
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -386,12 +387,13 @@ const EmergencyFallSession: React.FC<{ accessToken: string }> = ({ accessToken }
               {/* Left Column: Live AI Video Feed / Snapshot */}
               <div className="lg:col-span-7 flex flex-col gap-3.5">
                 <div className="relative rounded-2xl overflow-hidden bg-[#090d16] aspect-video border border-[#1e293b] shadow-inner flex items-center justify-center">
-                  {showLiveStream ? (
-                    <img
-                      src={AI_VIDEO_FEED_URL}
+                  {showLiveStream && activeIncident.homeId ? (
+                    <FallCameraImage
+                      homeId={activeIncident.homeId}
+                      accessToken={accessToken}
                       alt="Luồng hình ảnh AI trực tiếp"
                       className="w-full h-full object-contain"
-                      onError={() => setShowLiveStream(false)}
+                      onUnavailable={markStreamUnavailable}
                     />
                   ) : (
                     <div className="relative w-full h-full flex flex-col items-center justify-center p-6 text-center">
