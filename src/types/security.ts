@@ -23,7 +23,7 @@ export interface DeviceAnomaly {
   deviceId: string;
   deviceName?: string;
   roomName?: string;
-  anomalyType: 'GAS_LEAKAGE' | 'SMOKE_DETECTED' | 'FIRE_DETECTED' | 'HIGH_TEMPERATURE' | 'SENSOR_OFFLINE';
+  anomalyType: 'GAS_LEAKAGE' | 'SMOKE_DETECTED' | 'FIRE_DETECTED' | 'HIGH_TEMPERATURE' | 'SENSOR_OFFLINE' | 'DEVICE_RUNTIME_EXCEEDED';
   metric?: string;
   currentValue?: string;
   expectedRange?: string;

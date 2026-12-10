@@ -14,23 +14,23 @@ const device = (deviceType, capabilities = []) => ({
 
 test('Scene offers localized actions for a light and an AC', () => {
   assert.deepEqual(getSceneDeviceActions(device('LIGHT')).map((option) => option.label),
-    ['Bật', 'Tắt', 'Đặt độ sáng']);
+    ['Bật nguồn', 'Tắt nguồn', 'Đổi bật ⇄ tắt', 'Đặt độ sáng', 'Đặt trạng thái nâng cao']);
   assert.deepEqual(getSceneDeviceActions(device('AC')).map((option) => option.code),
-    ['TURN_ON', 'TURN_OFF', 'SET_TEMPERATURE']);
+    ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_TEMPERATURE', 'SET_MODE', 'SET_STATE', 'SET_FAN']);
 });
 
 test('Scene uses device capabilities but excludes commands unsupported by Scene', () => {
-  assert.deepEqual(getSceneDeviceActions(device('LIGHT', ['TURN_ON'])).map((option) => option.code), ['TURN_ON']);
-  assert.deepEqual(getSceneDeviceActions(device('SOCKET', ['TOGGLE'])), []);
+  assert.deepEqual(getSceneDeviceActions(device('LIGHT', ['TURN_ON'])).map((option) => option.code), ['TURN_ON', 'SET_STATE']);
+  assert.deepEqual(getSceneDeviceActions(device('SENSOR', ['TOGGLE'])), []);
 });
 
 test('Scene maps backend state capabilities to actions for each paired device type', () => {
   assert.deepEqual(getSceneDeviceActions(device('LIGHT', ['power', 'brightness', 'colorTemperature'])).map((option) => option.code),
-    ['TURN_ON', 'TURN_OFF', 'SET_BRIGHTNESS']);
+    ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_BRIGHTNESS', 'SET_STATE']);
   assert.deepEqual(getSceneDeviceActions(device('AC', ['power', 'temperature', 'mode', 'fanSpeed'])).map((option) => option.code),
-    ['TURN_ON', 'TURN_OFF', 'SET_TEMPERATURE', 'SET_SPEED']);
+    ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_TEMPERATURE', 'SET_MODE', 'SET_STATE', 'SET_FAN']);
   assert.deepEqual(getSceneDeviceActions(device('FAN', ['power', 'speed'])).map((option) => option.code),
-    ['TURN_ON', 'TURN_OFF', 'SET_SPEED']);
+    ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_SPEED', 'SET_STATE']);
   assert.deepEqual(getSceneDeviceActions(device('SENSOR', ['temperature', 'battery'])), []);
   assert.deepEqual(getSceneDeviceActions(device('LIGHT', ['temperature'])), []);
 });
