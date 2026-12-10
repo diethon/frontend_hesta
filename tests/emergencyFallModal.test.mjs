@@ -34,47 +34,39 @@ function loadFallServiceHarness() {
     fileName: filename,
   });
 
-  const axiosCalls = [];
-  let axiosResponder = async () => ({
-    data: {
-      state: 'STANDING',
-      alert: false,
-      incident_type: 'NONE',
-      metrics: {},
-      safe_zone: 'Phòng khách',
-      fps: 30,
-    },
+  const fetchCalls = [];
+  let fetchResponder = async () => Response.json({
+    state: 'STANDING',
+    alert: false,
+    incident_type: 'NONE',
+    metrics: {},
+    safe_zone: 'Phòng khách',
+    fps: 30,
   });
-
-  const fakeAxios = {
-    get: async (url, config) => {
-      axiosCalls.push({ method: 'GET', url, config });
-      return axiosResponder(url, config);
-    },
-    post: async (url, body, config) => {
-      axiosCalls.push({ method: 'POST', url, body, config });
-      return { data: { success: true } };
-    },
+  const fakeFetch = (url, config) => {
+    fetchCalls.push({ url, config });
+    return fetchResponder(url, config);
   };
 
   const mod = { exports: {} };
   const customRequire = (id) => {
-    if (id === 'axios') return fakeAxios;
-    if (id === './apiClient') return { apiClient: { get: async () => ({ data: [] }), post: async () => ({}) } };
+    if (id === './apiClient') return { API_BASE_URL: 'https://api.test/api/v1', apiClient: { get: async () => ({ data: [] }), post: async () => ({}) } };
+    if (id === './session') return { notifySessionExpired() {} };
     return require(id);
   };
 
-  runInThisContext(`(function(require, module, exports) { ${outputText}\n})`, { filename })(
+  runInThisContext(`(function(require, module, exports, fetch) { ${outputText}\n})`, { filename })(
     customRequire,
     mod,
-    mod.exports
+    mod.exports,
+    fakeFetch,
   );
 
   return {
     exports: mod.exports,
-    axiosCalls,
-    setAxiosResponder: (fn) => {
-      axiosResponder = fn;
+    fetchCalls,
+    setFetchResponder: (fn) => {
+      fetchResponder = fn;
     },
   };
 }
@@ -177,7 +169,6 @@ function createEmergencyModalHarness({
     }
     if (id === '../../services/fallDetectionService') {
       return {
-        AI_VIDEO_FEED_URL: 'https://voice.hesta.homes/camera/video_feed',
         fallDetectionService: {
           getActiveIncidents,
           checkAiStatus: checkAiStatus ?? (async () => null),
@@ -185,6 +176,9 @@ function createEmergencyModalHarness({
           acknowledgeIncident: async () => {},
         },
       };
+    }
+    if (id === './FallCameraImage') {
+      return { FallCameraImage: ({ homeId }) => React.createElement('img', { 'data-camera-home': homeId, alt: '' }) };
     }
     if (id === '@stomp/stompjs') {
       return {
@@ -337,6 +331,7 @@ test('EmergencyFallModal opens the SOS bubble only for an authorized backend inc
     assert.equal(findElements(tree, (el) => el.props?.role === 'dialog').length, 1);
     assert.match(html, /role="dialog"[^>]*>.*>CẢNH BÁO TÉ NGÃ KHẨN CẤP \(EMERGENCY SOS\)</);
     assert.match(html, /14\.0°/);
+    assert.match(html, /data-camera-home="home-a"/);
     assert.doesNotMatch(html, /GỌI CỨU HỘ 115|tel:115/);
     assert.match(html, /Tôi đang kiểm tra/);
 
@@ -371,45 +366,91 @@ test('EmergencyFallModal opens the SOS bubble only for an authorized backend inc
   }
 });
 
-test('fallDetectionService.checkAiStatus deduplicates concurrent/rapid calls and clears cache on resetAiStatusCache', async () => {
+test('fallDetectionService authorizes each home and only shares status within the same home and session', async () => {
   const prevEnv = globalThis.__viteEnv;
-  globalThis.__viteEnv = { VITE_AI_CAMERA_URL: 'https://voice.hesta.homes/camera' };
+  globalThis.__viteEnv = { DEV: false, VITE_AI_CAMERA_URL: 'https://voice.hesta.homes/camera' };
   const harness = loadFallServiceHarness();
   try {
-    const { fallDetectionService, resetAiStatusCache } = harness.exports;
+    const { fallDetectionService, resetAiStatusCache, openFallCameraStream } = harness.exports;
     resetAiStatusCache();
 
     // Concurrent calls should share a single in-flight GET request
     let resolveReq;
-    harness.setAxiosResponder(
+    harness.setFetchResponder(
       () =>
         new Promise((resolve) => {
           resolveReq = resolve;
         })
     );
-    const p1 = fallDetectionService.checkAiStatus();
-    const p2 = fallDetectionService.checkAiStatus();
-    assert.equal(harness.axiosCalls.length, 1);
-    resolveReq({
-      data: { state: 'STANDING', alert: false, incident_type: 'NONE', metrics: {}, safe_zone: 'A', fps: 30 },
-    });
+    const p1 = fallDetectionService.checkAiStatus('home-a', 'token-a');
+    const p2 = fallDetectionService.checkAiStatus('home-a', 'token-a');
+    assert.equal(harness.fetchCalls.length, 1);
+    assert.equal(harness.fetchCalls[0].url, 'https://api.test/api/v1/homes/home-a/fall-camera/api/status');
+    assert.equal(harness.fetchCalls[0].config.headers.Authorization, 'Bearer token-a');
+    resolveReq(Response.json({ state: 'STANDING', alert: false, incident_type: 'NONE', metrics: {}, safe_zone: 'A', fps: 30 }));
     const [r1, r2] = await Promise.all([p1, p2]);
     assert.deepEqual(r1, r2);
 
     // Subsequent call within 1500ms TTL hits memory cache
-    const r3 = await fallDetectionService.checkAiStatus();
-    assert.equal(harness.axiosCalls.length, 1);
+    const r3 = await fallDetectionService.checkAiStatus('home-a', 'token-a');
+    assert.equal(harness.fetchCalls.length, 1);
     assert.deepEqual(r3, r1);
 
-    // Clearing cache forces a fresh GET request
-    resetAiStatusCache();
-    harness.setAxiosResponder(async () => ({
-      data: { state: 'CONFIRMED_FALL', alert: true, incident_type: 'ACCIDENTAL_FALL', metrics: {}, safe_zone: 'B', fps: 29 },
-    }));
-    const r4 = await fallDetectionService.checkAiStatus();
-    assert.equal(harness.axiosCalls.length, 2);
-    assert.equal(r4.state, 'CONFIRMED_FALL');
+    harness.setFetchResponder(async () => new Response(null, { status: 403 }));
+    assert.equal(await fallDetectionService.checkAiStatus('home-b', 'token-a'), null);
+    assert.equal(await fallDetectionService.checkAiStatus('home-a', 'token-b'), null);
+    assert.equal(harness.fetchCalls.length, 3);
+    assert.match(harness.fetchCalls[1].url, /\/homes\/home-b\/fall-camera\/api\/status$/);
+    assert.equal(harness.fetchCalls[2].config.headers.Authorization, 'Bearer token-b');
+
+    const signal = new AbortController().signal;
+    await openFallCameraStream('home-b', 'token-b', signal);
+    assert.equal(harness.fetchCalls[3].url, 'https://api.test/api/v1/homes/home-b/fall-camera/video_feed');
+    assert.equal(harness.fetchCalls[3].config.headers.Authorization, 'Bearer token-b');
+    assert.equal(harness.fetchCalls[3].config.signal, signal);
   } finally {
     globalThis.__viteEnv = prevEnv;
   }
+});
+
+test('development camera override only connects directly to loopback and sends no JWT', async () => {
+  const prevEnv = globalThis.__viteEnv;
+  try {
+    globalThis.__viteEnv = { DEV: true, VITE_AI_CAMERA_URL: 'http://localhost:5000' };
+    const local = loadFallServiceHarness();
+    await local.exports.fallDetectionService.checkAiStatus('home-a', 'token-a');
+    assert.equal(local.exports.localFallCameraStreamUrl, 'http://localhost:5000/video_feed');
+    assert.equal(local.fetchCalls[0].url, 'http://localhost:5000/api/status');
+    assert.equal(local.fetchCalls[0].config.headers, undefined);
+
+    globalThis.__viteEnv = { DEV: true, VITE_AI_CAMERA_URL: 'https://voice.hesta.homes/camera' };
+    const remote = loadFallServiceHarness();
+    await remote.exports.fallDetectionService.checkAiStatus('home-a', 'token-a');
+    assert.equal(remote.exports.localFallCameraStreamUrl, null);
+    assert.equal(remote.fetchCalls[0].url, 'https://api.test/api/v1/homes/home-a/fall-camera/api/status');
+  } finally {
+    globalThis.__viteEnv = prevEnv;
+  }
+});
+
+test('MJPEG reader handles split and coalesced frames and rejects oversized frame lengths', async () => {
+  const filename = resolve(root, 'src/services/mjpegStream.ts');
+  const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const exports = {};
+  runInThisContext(`(function(exports) { ${outputText}\n})`, { filename })(exports);
+  const encoder = new TextEncoder();
+  const body = (chunks) => new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  });
+  const frames = [];
+  const part = '--frame\r\nContent-Type: image/jpeg\r\nContent-Length: 3\r\n\r\n';
+  await exports.readMjpegFrames(body([part.slice(0, -1), '\na', `bc\r\n${part}def\r\n`]),
+    (frame) => frames.push(new TextDecoder().decode(frame)));
+  assert.deepEqual(frames, ['abc', 'def']);
+  await assert.rejects(exports.readMjpegFrames(body([part.replace(': 3', ': 2097153')]), () => {}), /frame length/);
 });

@@ -1,5 +1,5 @@
-import axios from 'axios';
-import { apiClient } from './apiClient';
+import { API_BASE_URL, apiClient } from './apiClient';
+import { notifySessionExpired } from './session';
 
 export type FallIncidentState =
   | 'DETECTED'
@@ -57,20 +57,42 @@ export interface CameraHealthDTO {
   timestamp?: number;
 }
 
-const configuredAiCameraUrl = import.meta.env?.VITE_AI_CAMERA_URL?.trim();
-const configuredVoiceUrl = import.meta.env?.VITE_VOICE_SERVICE_URL?.trim();
-const fallbackFromVoice =
-  configuredVoiceUrl && configuredVoiceUrl.startsWith('https://')
-    ? `${configuredVoiceUrl.replace(/\/+$/, '')}/camera`
-    : '';
+const localCameraBaseUrl = (() => {
+  const configured = import.meta.env?.DEV && import.meta.env.VITE_AI_CAMERA_URL?.trim();
+  if (!configured) return null;
+  try {
+    const url = new URL(configured);
+    return ['http:', 'https:'].includes(url.protocol) &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
+      !url.username && !url.password && !url.search && !url.hash
+      ? url.href.replace(/\/+$/, '')
+      : null;
+  } catch {
+    return null;
+  }
+})();
 
-export const AI_EDGE_BASE_URL = (
-  configuredAiCameraUrl ||
-  fallbackFromVoice ||
-  'http://localhost:5000'
-).replace(/\/+$/, '');
+export const localFallCameraStreamUrl = localCameraBaseUrl && `${localCameraBaseUrl}/video_feed`;
 
-export const AI_VIDEO_FEED_URL = `${AI_EDGE_BASE_URL}/video_feed`;
+function cameraRequest(homeId: string, accessToken: string, path: string, init: RequestInit) {
+  const baseUrl = localCameraBaseUrl ?? `${API_BASE_URL}/homes/${encodeURIComponent(homeId)}/fall-camera`;
+  return fetch(`${baseUrl}${path}`, {
+    ...init,
+    headers: localCameraBaseUrl ? undefined : { Authorization: `Bearer ${accessToken}` },
+    cache: 'no-store',
+    redirect: 'error',
+  }).then((response) => {
+    if (!localCameraBaseUrl && response.status === 401 && !init.signal?.aborted &&
+        localStorage.getItem('accessToken') === accessToken) {
+      notifySessionExpired();
+    }
+    return response;
+  });
+}
+
+export function openFallCameraStream(homeId: string, accessToken: string, signal: AbortSignal) {
+  return cameraRequest(homeId, accessToken, '/video_feed', { signal });
+}
 
 export interface AiEdgeStatusResponse {
   state: string;
@@ -84,14 +106,15 @@ export interface AiEdgeStatusResponse {
 }
 
 const STATUS_CACHE_TTL_MS = 1500;
-let lastStatusValue: AiEdgeStatusResponse | null = null;
-let lastStatusAt = 0;
-let inFlightStatusPromise: Promise<AiEdgeStatusResponse | null> | null = null;
+let statusRequest: {
+  homeId: string;
+  accessToken: string;
+  promise: Promise<AiEdgeStatusResponse | null>;
+  expiresAt: number;
+} | undefined;
 
 export function resetAiStatusCache(): void {
-  lastStatusValue = null;
-  lastStatusAt = 0;
-  inFlightStatusPromise = null;
+  statusRequest = undefined;
 }
 
 export const fallDetectionService = {
@@ -130,53 +153,44 @@ export const fallDetectionService = {
   },
 
   // --- Local AI Edge Engine APIs (Port 5000) ---
-  async checkAiStatus(): Promise<AiEdgeStatusResponse | null> {
-    const now = Date.now();
-    if (lastStatusValue && now - lastStatusAt < STATUS_CACHE_TTL_MS) {
-      return lastStatusValue;
-    }
-    if (inFlightStatusPromise) {
-      return inFlightStatusPromise;
+  async checkAiStatus(homeId: string, accessToken: string): Promise<AiEdgeStatusResponse | null> {
+    if (!homeId || !accessToken) return null;
+    if (statusRequest?.homeId === homeId && statusRequest.accessToken === accessToken &&
+        statusRequest.expiresAt > Date.now()) {
+      return statusRequest.promise;
     }
 
-    inFlightStatusPromise = (async () => {
-      try {
-        const res = await axios.get<AiEdgeStatusResponse>(`${AI_EDGE_BASE_URL}/api/status`, {
-          timeout: 4000,
-        });
-        if (res.data) {
-          lastStatusValue = res.data;
-          lastStatusAt = Date.now();
-          return res.data;
+    const promise = cameraRequest(homeId, accessToken, '/api/status', { signal: AbortSignal.timeout(4000) })
+      .then(async (response) => response.ok ? (await response.json()) as AiEdgeStatusResponse : null)
+      .catch(() => null)
+      .then((status) => {
+        if (statusRequest?.promise === promise) {
+          statusRequest.expiresAt = status ? Date.now() + STATUS_CACHE_TTL_MS : 0;
         }
-        return null;
-      } catch {
-        return null;
-      } finally {
-        inFlightStatusPromise = null;
-      }
-    })();
-
-    return inFlightStatusPromise;
+        return status;
+      });
+    statusRequest = { homeId, accessToken, promise, expiresAt: Infinity };
+    return promise;
   },
 
-  async triggerDemoFall(): Promise<boolean> {
-    resetAiStatusCache();
-    try {
-      const res = await axios.post(`${AI_EDGE_BASE_URL}/api/trigger_demo_fall`, {}, { timeout: 2000 });
-      return Boolean(res.data?.success || res.data?.status === 'ok');
-    } catch {
-      return false;
-    }
+  async triggerDemoFall(homeId: string, accessToken: string): Promise<boolean> {
+    return postCameraAction(homeId, accessToken, '/api/trigger_demo_fall', 2000);
   },
 
-  async dismissAiLocal(): Promise<boolean> {
-    resetAiStatusCache();
-    try {
-      const res = await axios.post(`${AI_EDGE_BASE_URL}/api/dismiss`, {}, { timeout: 3000 });
-      return Boolean(res.data?.success || res.data?.status === 'ok');
-    } catch {
-      return false;
-    }
+  async dismissAiLocal(homeId: string, accessToken: string): Promise<boolean> {
+    return postCameraAction(homeId, accessToken, '/api/dismiss', 3000);
   },
 };
+
+async function postCameraAction(homeId: string, accessToken: string, path: string, timeout: number) {
+  if (!homeId || !accessToken) return false;
+  resetAiStatusCache();
+  try {
+    const response = await cameraRequest(homeId, accessToken, path, { method: 'POST', signal: AbortSignal.timeout(timeout) });
+    if (!response.ok) return false;
+    const data: { success?: boolean; status?: string } = await response.json();
+    return Boolean(data?.success || data?.status === 'ok');
+  } catch {
+    return false;
+  }
+}

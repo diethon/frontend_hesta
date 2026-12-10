@@ -542,7 +542,20 @@ export const VoiceAssistantButton: React.FC = () => {
         audioPayload: fallbackAudio,
       };
       if (!isServerReachable) {
-        setServiceOnline(false);
+        // Kiểm tra lại /health: nếu /health vẫn 200 OK thì service đang chạy (lỗi thường do phiên đăng nhập hết hạn bị nginx chặn 401 không CORS)
+        void checkVoiceServiceHealth().then((alive) => {
+          if (activeRequestIdRef.current !== reqId) return;
+          setServiceOnline(alive);
+          if (alive) {
+            const authMsg = 'Phiên đăng nhập đã hết hạn hoặc cần đăng nhập lại để sử dụng trợ lý giọng nói.';
+            setResult({
+              ...voiceResult,
+              message: authMsg,
+              errorCode: 'UNAUTHORIZED',
+              audioPayload: getLocalFallbackAudioUrl('UNAUTHORIZED', authMsg),
+            });
+          }
+        });
       }
       setResult(voiceResult);
       setVoiceState('error');
@@ -891,8 +904,8 @@ export const VoiceAssistantButton: React.FC = () => {
 
               {/* Body */}
               <div className="px-5 py-6 overflow-y-auto custom-scrollbar flex-1 space-y-5">
-                {/* Chỉ hiện cảnh báo nhẹ khi trợ lý thật sự mất kết nối */}
-                {serviceOnline === false && (
+                {/* Chỉ hiện cảnh báo nhẹ khi trợ lý thật sự mất kết nối (tránh lặp lại khi khung kết quả đã báo lỗi kết nối) */}
+                {serviceOnline === false && result?.errorCode !== 'CONNECTION_ERROR' && (
                   <div className="flex items-center gap-2.5 rounded-2xl border border-warning/40 bg-warning-soft px-3.5 py-2.5 text-xs font-medium text-text">
                     <WifiOff className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
                     <span>Không thể kết nối tới trợ lý giọng nói. Vui lòng kiểm tra thiết bị trung tâm.</span>
