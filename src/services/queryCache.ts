@@ -84,12 +84,14 @@ export function cachedFetch<T>(
 
   const promise = fetcher()
     .then((result) => {
-      setCacheValue(key, result);
-      inFlightRequests.delete(key);
+      if (inFlightRequests.get(key) === promise) {
+        setCacheValue(key, result);
+        inFlightRequests.delete(key);
+      }
       return result;
     })
     .catch((err) => {
-      inFlightRequests.delete(key);
+      if (inFlightRequests.get(key) === promise) inFlightRequests.delete(key);
       throw err;
     });
 
