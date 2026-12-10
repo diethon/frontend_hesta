@@ -132,12 +132,23 @@ export function getDeviceActions(device?: DeviceSummary | any): ActionOption[] {
       if ((uKey === 'CLIMATE' || uKey === 'TEMPERATURE') && !allowed.includes('SET_TEMPERATURE')) {
         allowed.push('SET_TEMPERATURE');
       }
-      if ((uKey === 'SPEED' || uKey === 'FAN') && !allowed.includes('SET_SPEED')) {
+      if ((uKey === 'SPEED' || uKey === 'FAN' || uKey === 'FANSPEED') && !allowed.includes('SET_SPEED')) {
         allowed.push('SET_SPEED');
+      }
+      if (uKey === 'MODE' && !allowed.includes('SET_MODE')) {
+        allowed.push('SET_MODE');
       }
       if ((uKey === 'GATE' || uKey === 'DOOR' || uKey === 'CURTAIN') && !allowed.includes('OPEN')) {
         allowed.push('OPEN', 'CLOSE', 'STOP');
       }
+    }
+    // Capabilities describe state (a sensor reports "temperature"); keep only commands this device type accepts.
+    const upperType = (device.deviceType || '').trim().toUpperCase();
+    const typeDefaults = defaultActionsByDeviceType[isAcDevice(device) ? 'AIR_CONDITIONER' : upperType];
+    if (typeDefaults) {
+      allowed = allowed.filter((a) => typeDefaults.includes(a) || (a === 'SET_SPEED' && typeDefaults.includes('SET_FAN')));
+    } else if (upperType.includes('SENSOR')) {
+      allowed = [];
     }
   } else {
     const isAc = isAcDevice(device);
@@ -163,7 +174,8 @@ export function getDeviceActions(device?: DeviceSummary | any): ActionOption[] {
   // Only the servo door takes an angle; only the garage light reports autoLight.
   if (type === 'DOOR') allowed.push('SET_ANGLE');
   if (device.currentState?.autoLight !== undefined) allowed.push('ENABLE_AUTO_LIGHT', 'DISABLE_AUTO_LIGHT');
-  allowed.push('SET_STATE');
+  // Raw-state escape hatch only for devices that accept commands at all.
+  if (allowed.length) allowed.push('SET_STATE');
 
   const allowedSet = new Set(allowed.map((v) => v.trim().toUpperCase()));
   return [...actionOptions, ...automationOnlyOptions].filter((option) => allowedSet.has(option.code));

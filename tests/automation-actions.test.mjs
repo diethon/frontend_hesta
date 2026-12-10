@@ -14,13 +14,13 @@ const device = (deviceType, capabilities = []) => ({
 
 test('light and AC expose only their default actions when capabilities are empty', () => {
   assert.deepEqual(getDeviceActions(device('LIGHT')).map((action) => action.code),
-    ['TURN_ON', 'TURN_OFF', 'SET_BRIGHTNESS']);
+    ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_BRIGHTNESS', 'SET_STATE']);
   assert.deepEqual(getDeviceActions(device('AC')).map((action) => action.code),
-    ['TURN_ON', 'TURN_OFF', 'SET_TEMPERATURE']);
+    ['TURN_ON', 'TURN_OFF', 'TOGGLE', 'SET_TEMPERATURE', 'SET_MODE', 'SET_STATE', 'SET_FAN']);
 });
 
 test('declared capabilities override defaults and unsupported devices have no actions', () => {
-  assert.deepEqual(getDeviceActions(device('LIGHT', ['turn_on'])).map((action) => action.code), ['TURN_ON']);
+  assert.deepEqual(getDeviceActions(device('LIGHT', ['turn_on'])).map((action) => action.code), ['TURN_ON', 'SET_STATE']);
   assert.deepEqual(getDeviceActions(device('SENSOR')).map((action) => action.code), []);
   assert.deepEqual(getDeviceActions(device('LIGHT', ['temperature'])).map((action) => action.code), []);
 });
