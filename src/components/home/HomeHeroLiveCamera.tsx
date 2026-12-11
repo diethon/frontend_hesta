@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { Icon } from './HomeIcons';
 import { notify } from '../ui/notify';
@@ -43,6 +43,7 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
     accessToken: string;
     data: AiEdgeStatusResponse | null;
   }>();
+  const [liveScope, setLiveScope] = useState<{ homeId: string; accessToken: string }>();
   const status = cameraStatus?.homeId === homeId && cameraStatus?.accessToken === accessToken
     ? cameraStatus?.data
     : undefined;
@@ -50,6 +51,11 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
   const state = !homeId || !accessToken ? 'empty' : requestedState && requestedState !== 'live'
     ? requestedState
     : status === undefined ? 'loading' : isCameraOnline ? 'live' : 'offline';
+  const canStream = state === 'live' && selectedCamera === 'Camera phòng khách';
+  const isLive = canStream && liveScope?.homeId === homeId && liveScope?.accessToken === accessToken;
+  const handleLiveChange = useCallback((live: boolean) => {
+    setLiveScope(live && homeId && accessToken ? { homeId, accessToken } : undefined);
+  }, [homeId, accessToken]);
   const [alertScope, setAlertScope] = useState<{ homeId: string; userId: string } | null>(null);
   const hasFallAlert = alertScope !== null && alertScope.homeId === homeId && alertScope.userId === userId;
 
@@ -104,8 +110,6 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
     };
   }, [homeId, userId]);
 
-  const cameraImageClass = `camera-image transition-all duration-300 ${isSnapping ? 'brightness-125' : ''}`;
-
   const handleSnapshot = () => {
     setIsSnapping(true);
     setTimeout(() => {
@@ -142,54 +146,25 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
   return (
     <section className={`hero camera-card camera-${state}`}>
       <div className="camera-viewport">
-        {state === 'live' && homeId && accessToken && (
-          <>
-            {/* Ambient background blur using static backdrop to avoid opening a second MJPEG stream */}
-            <img
-              className="camera-ambient-blur"
-              src="/camera_living_room.jpg"
-              alt=""
-              aria-hidden="true"
-            />
-
-            {/* Main video feed with soft rounded corners */}
-            {selectedCamera === 'Camera phòng khách' ? (
-              <FallCameraImage
-                homeId={homeId}
-                accessToken={accessToken}
-                className={cameraImageClass}
-                alt="Hình ảnh trực tiếp camera an ninh"
-                fallbackSrc="/camera_living_room.jpg"
-              />
-            ) : (
-              <img className={cameraImageClass} src="/camera_living_room.jpg" alt="Ảnh minh họa camera an ninh" />
-            )}
-          </>
+        {state !== 'empty' && (
+          <img
+            className={isLive ? 'camera-ambient-blur' : 'camera-illustration'}
+            src="/camera_living_room.jpg"
+            alt=""
+          />
         )}
 
-        {isSnapping && <div className="camera-snap-flash" />}
-
-        {state === 'loading' && (
-          <div className="camera-state camera-loading">
-            <Icon name="camera" size={34} />
-            <span>Đang kết nối camera…</span>
-          </div>
+        {canStream && homeId && accessToken && (
+          <FallCameraImage
+            homeId={homeId}
+            accessToken={accessToken}
+            className={`camera-image ${!isLive ? 'invisible' : ''} ${isSnapping ? 'brightness-125' : ''}`}
+            alt="Hình ảnh trực tiếp camera an ninh"
+            onLiveChange={handleLiveChange}
+          />
         )}
 
-        {state === 'offline' && (
-          <div className="camera-state">
-            <Icon name="cameraOff" size={38} />
-            <strong>Camera ngoại tuyến</strong>
-            <button
-              type="button"
-              className="camera-control-btn w-auto px-4 rounded-full flex items-center gap-2"
-              onClick={() => notify.info('Đang kết nối lại camera…')}
-            >
-              <Icon name="refresh" size={16} />
-              <span>Thử lại</span>
-            </button>
-          </div>
-        )}
+        {isSnapping && isLive && <div className="camera-snap-flash" />}
 
         {state === 'empty' && (
           <div className="camera-state">
@@ -210,22 +185,22 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
         {state !== 'empty' && (
           <div className="camera-hud-header">
             <div className="camera-hud-left">
-              {/* Live Badge */}
-              {state === 'live' && (
+              {isLive ? (
                 <div className="camera-live-badge">
                   <span className="camera-live-dot" />
                   <span>TRỰC TIẾP</span>
                 </div>
+              ) : (
+                <span className="camera-illustration-label">Ảnh minh họa</span>
               )}
 
               {/* Camera Selector Dropdown */}
-              <div className="relative">
+              <div className="relative min-w-0" hidden={state !== 'live'}>
                 <button
                   type="button"
                   className="camera-name-pill"
                   onClick={() => setIsDropdownOpen(!isDropdownOpen)}
                   title="Chọn camera quan sát"
-                  disabled={state !== 'live'}
                 >
                   <Icon name="camera" size={14} className="opacity-80" />
                   <span>{selectedCamera}</span>
@@ -279,11 +254,11 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
                 className={`camera-ai-pill ${hasFallAlert ? 'alert' : ''}`}
                 title="Mở Trung Tâm Giám Sát Thị Giác & Cứu Hộ Té Ngã AI"
               >
-                <span className={`camera-ai-dot ${hasFallAlert ? 'alert' : ''}`} />
+                {(hasFallAlert || isLive) && <span className={`camera-ai-dot ${hasFallAlert ? 'alert' : ''}`} />}
                 <span>
                   {hasFallAlert
                     ? 'CẢNH BÁO TÉ NGÃ!'
-                    : isCameraOnline
+                    : isLive
                     ? `AI Pose · ${Math.round(status?.fps || 30)} FPS`
                     : 'AI Giám Sát'}
                 </span>
@@ -343,7 +318,7 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
                 aria-label="Chụp ảnh camera"
                 title="Chụp ảnh camera"
                 onClick={handleSnapshot}
-                disabled={state !== 'live'}
+                disabled={!isLive}
               >
                 <Icon name="camera" size={17} />
               </button>
@@ -354,7 +329,7 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
                 aria-label="Xem camera toàn màn hình"
                 title="Xem camera toàn màn hình"
                 onClick={handleFullscreen}
-                disabled={state !== 'live'}
+                disabled={!isLive}
               >
                 <Icon name="maximize" size={17} />
               </button>
