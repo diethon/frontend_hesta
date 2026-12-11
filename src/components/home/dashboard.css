@@ -330,6 +330,14 @@ main {
   border-radius: 24px;
 }
 
+.camera-illustration {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 /* Flash snapshot effect */
 .camera-snap-flash {
   position: absolute;
@@ -365,6 +373,24 @@ main {
   align-items: center;
   gap: 8px;
   pointer-events: auto;
+}
+
+.camera-hud-left {
+  min-width: 0;
+}
+
+.camera-illustration-label {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 9999px;
+  background: var(--color-off-soft);
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 /* Live Badge */
@@ -680,32 +706,6 @@ main {
 
 .camera-state strong {
   font-size: 16px;
-}
-
-.camera-loading:after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    105deg,
-    transparent 35%,
-    rgba(255, 255, 255, 0.18) 48%,
-    transparent 62%
-  );
-  animation: camera-shimmer 1.4s infinite;
-}
-
-.camera-loading span {
-  font-size: 12px;
-}
-
-.camera-offline .camera-state {
-  background: #59636b;
-}
-
-.camera-offline .camera-image {
-  filter: grayscale(1);
-  opacity: 0.45;
 }
 
 .camera-primary {
@@ -1578,7 +1578,7 @@ html.dark .segments button.active,
     height: 30px;
     padding: 0 10px;
     font-size: 11px;
-    max-width: 140px;
+    max-width: min(100%, 140px);
   }
   .camera-name-pill span {
     white-space: nowrap;
@@ -1589,6 +1589,7 @@ html.dark .segments button.active,
     height: 30px;
     padding: 0 10px;
     font-size: 11px;
+    white-space: nowrap;
   }
   .camera-env-pill {
     display: none;
