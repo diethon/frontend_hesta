@@ -338,21 +338,6 @@ main {
   object-fit: cover;
 }
 
-/* Flash snapshot effect */
-.camera-snap-flash {
-  position: absolute;
-  inset: 0;
-  background: rgba(255, 255, 255, 0.7);
-  pointer-events: none;
-  animation: cameraFlash 0.35s ease-out forwards;
-  z-index: 30;
-}
-
-@keyframes cameraFlash {
-  0% { opacity: 1; }
-  100% { opacity: 0; }
-}
-
 /* ── Unified Top HUD Header Bar ── */
 .camera-hud-header {
   position: absolute;
