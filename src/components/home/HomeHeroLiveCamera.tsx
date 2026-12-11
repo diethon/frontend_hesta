@@ -17,7 +17,6 @@ interface HomeHeroLiveCameraProps {
   avgTemperature?: number | null;
   avgHumidity?: number | null;
   activePowerWatts?: number;
-  onTurnOffAllLights?: () => void;
   state?: CameraState;
 }
 
@@ -29,7 +28,6 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
   avgTemperature = null,
   avgHumidity = null,
   activePowerWatts = 0,
-  onTurnOffAllLights,
   state: requestedState,
 }) => {
   const navigate = useNavigate();
@@ -37,7 +35,6 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
   const accessToken = useAppSelector(selectAccessToken);
   const [selectedCamera, setSelectedCamera] = useState('Camera phòng khách');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [isSnapping, setIsSnapping] = useState(false);
   const [cameraStatus, setCameraStatus] = useState<{
     homeId: string;
     accessToken: string;
@@ -110,14 +107,6 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
     };
   }, [homeId, userId]);
 
-  const handleSnapshot = () => {
-    setIsSnapping(true);
-    setTimeout(() => {
-      setIsSnapping(false);
-      notify.success('Đã chụp ảnh camera', 'Hình ảnh camera an ninh đã được lưu vào nhật ký.');
-    }, 400);
-  };
-
   const handleFullscreen = () => {
     if (
       typeof document !== 'undefined' &&
@@ -135,14 +124,6 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
     );
   };
 
-  const handleQuickTurnOff = () => {
-    if (onTurnOffAllLights) {
-      onTurnOffAllLights();
-    } else {
-      notify.success('Đã tắt nhanh các đèn đang bật trong phòng.');
-    }
-  };
-
   return (
     <section className={`hero camera-card camera-${state}`}>
       <div className="camera-viewport">
@@ -158,13 +139,11 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
           <FallCameraImage
             homeId={homeId}
             accessToken={accessToken}
-            className={`camera-image ${!isLive ? 'invisible' : ''} ${isSnapping ? 'brightness-125' : ''}`}
+            className={`camera-image ${!isLive ? 'invisible' : ''}`}
             alt="Hình ảnh trực tiếp camera an ninh"
             onLiveChange={handleLiveChange}
           />
         )}
-
-        {isSnapping && isLive && <div className="camera-snap-flash" />}
 
         {state === 'empty' && (
           <div className="camera-state">
@@ -315,39 +294,12 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
               <button
                 type="button"
                 className="camera-control-btn"
-                aria-label="Chụp ảnh camera"
-                title="Chụp ảnh camera"
-                onClick={handleSnapshot}
-                disabled={!isLive}
-              >
-                <Icon name="camera" size={17} />
-              </button>
-
-              <button
-                type="button"
-                className="camera-control-btn"
                 aria-label="Xem camera toàn màn hình"
                 title="Xem camera toàn màn hình"
                 onClick={handleFullscreen}
                 disabled={!isLive}
               >
                 <Icon name="maximize" size={17} />
-              </button>
-
-              <button
-                type="button"
-                className={`camera-light-btn ${activeLightsCount > 0 ? 'active' : ''}`}
-                onClick={handleQuickTurnOff}
-                title={
-                  activeLightsCount > 0
-                    ? `Tắt nhanh ${activeLightsCount} đèn đang bật`
-                    : 'Tắt nhanh đèn'
-                }
-              >
-                <Icon name="power" size={15} />
-                <span>
-                  {activeLightsCount > 0 ? `Tắt ${activeLightsCount} đèn` : 'Tắt nhanh'}
-                </span>
               </button>
             </div>
           </div>

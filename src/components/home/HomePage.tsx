@@ -609,7 +609,6 @@ export const HomePage: React.FC<HomePageProps> = ({
               avgTemperature={avgTemp ?? undefined}
               avgHumidity={avgHum ?? undefined}
               activePowerWatts={activePowerWatts}
-              onTurnOffAllLights={handleTurnOffAllLights}
             />
 
             <HomeRoomsWidget
