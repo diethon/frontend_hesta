@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactEventHandler } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { localFallCameraStreamUrl, openFallCameraStream } from '../../services/fallDetectionService';
 import { readMjpegFrames } from '../../services/mjpegStream';
 
@@ -7,15 +7,21 @@ interface FallCameraImageProps {
   accessToken: string;
   alt: string;
   className?: string;
-  fallbackSrc?: string;
+  onLiveChange?: (live: boolean) => void;
   onUnavailable?: () => void;
 }
 
-export function FallCameraImage({ homeId, accessToken, alt, className, fallbackSrc, onUnavailable }: FallCameraImageProps) {
+export function FallCameraImage({ homeId, accessToken, alt, className, onLiveChange, onUnavailable }: FallCameraImageProps) {
   const [frame, setFrame] = useState<{ homeId: string; accessToken: string; src: string }>();
+  const live = useRef(false);
+  const reportLive = useCallback((value: boolean) => {
+    if (live.current === value) return;
+    live.current = value;
+    onLiveChange?.(value);
+  }, [onLiveChange]);
 
   useEffect(() => {
-    if (localFallCameraStreamUrl) return;
+    if (localFallCameraStreamUrl) return () => reportLive(false);
     const controller = new AbortController();
     let frameUrl: string | undefined;
     let retryTimer: number | undefined;
@@ -43,6 +49,7 @@ export function FallCameraImage({ homeId, accessToken, alt, className, fallbackS
             if (!controller.signal.aborted) {
               clearFrame();
               setFrame(undefined);
+              reportLive(false);
               onUnavailable?.();
             }
             return;
@@ -58,10 +65,16 @@ export function FallCameraImage({ homeId, accessToken, alt, className, fallbackS
           setFrame({ homeId, accessToken, src: frameUrl });
         });
         if (!receivedFrame) throw new Error('Fall camera stream ended before the first frame');
+        if (onLiveChange && !controller.signal.aborted) {
+          clearFrame();
+          setFrame(undefined);
+          reportLive(false);
+        }
       } catch {
         if (controller.signal.aborted) return;
         clearFrame();
         setFrame(undefined);
+        reportLive(false);
         onUnavailable?.();
       } finally {
         attempt.abort();
@@ -78,13 +91,22 @@ export function FallCameraImage({ homeId, accessToken, alt, className, fallbackS
       window.clearTimeout(retryTimer);
       window.clearTimeout(idleTimer);
       clearFrame();
+      reportLive(false);
     };
-  }, [homeId, accessToken, onUnavailable]);
+  }, [homeId, accessToken, onLiveChange, onUnavailable, reportLive]);
 
   const frameSrc = frame?.homeId === homeId && frame.accessToken === accessToken ? frame.src : undefined;
-  const src = localFallCameraStreamUrl || frameSrc || fallbackSrc;
-  const onError: ReactEventHandler<HTMLImageElement> | undefined = localFallCameraStreamUrl
-    ? onUnavailable
-    : undefined;
-  return src ? <img src={src} alt={alt} className={className} onError={onError} /> : null;
+  const src = localFallCameraStreamUrl || frameSrc;
+  return src ? (
+    <img
+      src={src}
+      alt={alt}
+      className={className}
+      onLoad={onLiveChange ? () => reportLive(true) : undefined}
+      onError={() => {
+        reportLive(false);
+        if (localFallCameraStreamUrl) onUnavailable?.();
+      }}
+    />
+  ) : null;
 }
