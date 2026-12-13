@@ -4,6 +4,7 @@ import { FileText, LogOut, Sparkles } from 'lucide-react';
 import { useSessionActions } from '../../routes/useRouteSession';
 import { useAppSelector } from '../../store/hooks';
 import { selectCurrentUser } from '../../store/selectors';
+import { UserAvatar } from './UserAvatar';
 
 const itemClass = 'flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors hover:bg-surface-hover';
 
@@ -48,7 +49,7 @@ export function AccountMenu({ initial }: { initial?: string }) {
         title={user.fullName || 'Tài khoản'}
         onClick={() => setOpen((value) => !value)}
       >
-        {initial || (user.fullName?.trim().split(' ').pop() || user.email || 'U').charAt(0).toUpperCase()}
+        <UserAvatar src={user.avatarUrl} name={user.fullName || user.email || initial || '?'} />
       </button>
       {open && (
         <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-2xl border border-line bg-surface py-1.5 text-text shadow-xl">

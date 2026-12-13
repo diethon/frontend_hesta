@@ -173,6 +173,24 @@ test('account avatar is an interactive disclosure on each user header', () => {
   }
 });
 
+test('profile and home avatar buttons share the user photo or the first initial', () => {
+  const avatarUrl = 'https://images.example.test/routing-user.jpg';
+  const sharedButtons = ['Tài khoản cá nhân', 'Hồ sơ tài khoản'];
+  for (const path of ['/profile', '/home']) {
+    const withPhoto = renderRoute(path, { ...user, avatarUrl });
+    const withoutPhoto = renderRoute(path, user);
+    const labels = path === '/profile' ? ['Thay đổi ảnh đại diện', ...sharedButtons] : sharedButtons;
+    for (const label of labels) {
+      const button = new RegExp(`<button[^>]*aria-label="${label}"[^>]*>.*?</button>`, 's');
+      const photo = withPhoto.match(button)?.[0] ?? '';
+      const fallback = withoutPhoto.match(button)?.[0] ?? '';
+      assert.equal(photo.match(/<img[^>]*\ssrc="([^"]+)"/)?.[1], avatarUrl, `${path} ${label}`);
+      assert.doesNotMatch(fallback, /<img\b/, `${path} ${label}`);
+      assert.match(fallback, />R</, `${path} ${label}`);
+    }
+  }
+});
+
 test('Members page renders a single header and a single mic/bell/avatar cluster', () => {
   const html = renderRoute('/homes/home-1/members', user);
   const headers = html.match(/<header class="[^"]*topbar[^"]*"/g) || [];
