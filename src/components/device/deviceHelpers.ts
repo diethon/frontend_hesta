@@ -229,6 +229,8 @@ export const extractSensorMetrics = (
   };
 };
 
+export const POWER_METRICS = ['watts', 'powerWatts', 'power_w', 'ACTIVE_POWER', 'WATTS', 'WATT', 'POWER', 'wattage'];
+
 export const normalizeSensorReadingPatch = (
   metricType?: string | null,
   value?: unknown,
@@ -237,7 +239,10 @@ export const normalizeSensorReadingPatch = (
   const m = metricType.trim();
   const ml = m.toLowerCase();
   const patch: Record<string, unknown> = { [m]: value };
-  if (ml === 'temp' || ml === 'temperature') {
+  if (POWER_METRICS.includes(m)) {
+    // Keep the latest reading ahead of older aliases, without overwriting the power switch.
+    patch.watts = value;
+  } else if (ml === 'temp' || ml === 'temperature') {
     patch.temperature = value;
   } else if (ml === 'hum' || ml === 'humid' || ml === 'humidity') {
     patch.humidity = value;

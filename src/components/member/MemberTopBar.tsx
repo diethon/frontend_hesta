@@ -1,6 +1,7 @@
 import React from 'react';
 import { VoiceAssistantButton } from '../ui/VoiceAssistant';
 import { NotificationBell } from '../notification/NotificationBell';
+import { AccountMenu } from '../ui/AccountMenu';
 
 export interface MemberTopBarProps {
   totalCount: number;
@@ -26,7 +27,7 @@ export const MemberTopBar: React.FC<MemberTopBarProps> = ({
       <div className="top-actions">
         <VoiceAssistantButton />
         <NotificationBell />
-        <div className="avatar">{userInitial}</div>
+        <AccountMenu initial={userInitial} />
       </div>
     </header>
   );

@@ -78,6 +78,7 @@ export interface HomeSummary {
   homeName: string;
   role: 'OWNER' | 'MEMBER';
   accessScope?: AccessScope;
+  hasCamera?: boolean;
 }
 
 export const getHomeMembers = async (homeId: string): Promise<HomeMember[]> => {

@@ -1,9 +1,11 @@
 import type { DeviceResponse } from '../../types/device';
+import type { DeviceEnergyBreakdown } from '../../types/energy';
 import type { FigmaDeviceType } from './DeviceDetailModal';
 import type { IconName } from '../home/HomeIcons';
 import {
   AC_MODE_CODE_TO_LABEL,
   extractSensorMetrics,
+  POWER_METRICS,
   purgeLegacyWattageLocalStorage,
   resolveDefaultDeviceWattage,
   resolveFanSpeedLevel,
@@ -293,34 +295,40 @@ export function formatLastSeenVi(dateStr?: string | null): string {
   return `${Math.floor(diffDays / 30)} tháng trước`;
 }
 
-export function getDeviceRatedWattage(
-  device: UIMappedDevice,
-  breakdownWattage?: number
+function parseWatts(value: unknown): number | undefined {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return;
+  const watts = Number(value);
+  return Number.isFinite(watts) && watts >= 0 ? watts : undefined;
+}
+
+export function getDeviceRatedWattage(device: DeviceResponse, breakdownWattage?: number): number {
+  return parseWatts(device.settings?.wattage) ||
+    parseWatts(device.settings?.ratedPowerWatts) ||
+    parseWatts(device.settings?.powerWatts) ||
+    parseWatts(breakdownWattage) ||
+    resolveDefaultDeviceWattage(device.deviceType);
+}
+
+export const ACTIVE_POWER_TOOLTIP = 'Tải tức thời của các thiết bị đang hoạt động. Chỉ tính thiết bị trực tuyến đang bật. Dùng công suất ước tính khi thiếu số đo.';
+
+export function calculateActivePowerWatts(
+  devices: readonly DeviceResponse[],
+  breakdown?: Record<string, DeviceEnergyBreakdown>,
 ): number {
-  // 1. raw.settings.wattage
-  const settingsWattage =
-    device.raw?.settings?.wattage ??
-    device.raw?.settings?.ratedPowerWatts ??
-    device.raw?.settings?.powerWatts;
+  return devices.reduce((sum, device) => {
+    if (device.status !== 'ONLINE') return sum;
+    const state = device.currentState;
+    const power = String(state?.power ?? state?.state).trim().toUpperCase();
+    if (power !== 'ON' && power !== 'TRUE' && power !== '1') return sum;
 
-  if (typeof settingsWattage === 'number' && settingsWattage > 0) {
-    return settingsWattage;
-  }
-  if (
-    typeof settingsWattage === 'string' &&
-    !isNaN(Number(settingsWattage)) &&
-    Number(settingsWattage) > 0
-  ) {
-    return Number(settingsWattage);
-  }
-
-  // 2. 24H breakdown wattage
-  if (typeof breakdownWattage === 'number' && breakdownWattage > 0) {
-    return breakdownWattage;
-  }
-
-  // 3. Fallback baseline wattage aligned with Backend EnergyPowerCalculator
-  return resolveDefaultDeviceWattage(device.raw?.deviceType, device.type, device.sensor);
+    // A reported 0 W is valid, even if the rated load is higher.
+    for (const key of POWER_METRICS) {
+      const measured = parseWatts(state[key]);
+      if (measured !== undefined) return sum + measured;
+    }
+    const entry = breakdown?.[device.id];
+    return sum + getDeviceRatedWattage(device, entry?.wattage ?? entry?.ratedPowerWatts);
+  }, 0);
 }
 
 export function formatWattage(watts: number): string {

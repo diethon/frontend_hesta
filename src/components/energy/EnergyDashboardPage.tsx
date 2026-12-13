@@ -5,6 +5,7 @@ import { DashboardNavRail } from '../home/DashboardNavRail';
 import { DashboardBottomNav } from '../home/DashboardBottomNav';
 import { VoiceAssistantButton } from '../ui/VoiceAssistant';
 import { NotificationBell } from '../notification/NotificationBell';
+import { AccountMenu } from '../ui/AccountMenu';
 import { getHomeEnergyAnalytics, energyAnalyticsKey } from '../../services/energyApi';
 import { peekCache } from '../../services/queryCache';
 import type { EnergyAnalyticsResponse, DeviceEnergyBreakdown } from '../../types/energy';
@@ -172,7 +173,9 @@ export const EnergyDashboardPage: React.FC = () => {
     return { avgPointKwh: avg, peakPoint: peak };
   }, [timeSeries]);
 
-  const tierColors = getTierColorClass(summary?.currentTier ?? 1);
+  const currentTier = summary && summary.totalKwh > 0 && summary.currentTier > 0
+    ? summary.currentTier
+    : null;
 
   return (
     <div className="app-shell energy-page">
@@ -201,7 +204,7 @@ export const EnergyDashboardPage: React.FC = () => {
           <div className="top-actions">
             <VoiceAssistantButton />
             <NotificationBell />
-            <div className="avatar">{userInitial}</div>
+            <AccountMenu initial={userInitial} />
           </div>
         </header>
 
@@ -359,11 +362,13 @@ export const EnergyDashboardPage: React.FC = () => {
                     </span>
                   </div>
                   <div className="mt-2 flex items-center gap-2">
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${tierColors.badge}`}
-                    >
-                      Bậc {summary?.currentTier ?? 1}
-                    </span>
+                    {currentTier !== null && (
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getTierColorClass(currentTier).badge}`}
+                      >
+                        Bậc {currentTier}
+                      </span>
+                    )}
                     <span className="text-xs text-[#475569]">Đã gồm VAT 8%</span>
                   </div>
                 </div>
@@ -436,7 +441,6 @@ export const EnergyDashboardPage: React.FC = () => {
                 <EvnTierLadder
                   totalKwh={summary?.totalKwh ?? 0}
                   projectedMonthKwh={summary?.projectedMonthKwh ?? 0}
-                  currentTier={summary?.currentTier ?? 1}
                   period={period}
                   monthlyTotalKwh={monthlyTotalKwh}
                 />

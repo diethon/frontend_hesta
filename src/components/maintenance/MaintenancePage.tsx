@@ -8,6 +8,7 @@ import type { MaintenanceStatus, MaintenanceTicketSummary } from '../../types/ma
 import { useAppSelector } from '../../store/hooks';
 import { getErrorMessage } from '../../utils/errors';
 import { DashboardNavRail } from '../home/DashboardNavRail';
+import { AccountMenu } from '../ui/AccountMenu';
 import { DashboardBottomNav } from '../home/DashboardBottomNav';
 import { CreateMaintenanceModal } from './CreateMaintenanceModal';
 import { MaintenanceAssistantDrawer } from './MaintenanceAssistantDrawer';
@@ -77,7 +78,10 @@ export function MaintenancePage() {
       <DashboardNavRail homeId={homeId} activeItem="maintenance" user={authUser ?? undefined} onSelectOverview={() => navigate('/home')} />
 
       <main id="main-content" className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-6 pb-24 lg:pb-12">
-        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line/60 pb-4">
+        <header className="relative flex flex-wrap items-end justify-between gap-4 border-b border-line/60 pb-4 pr-14">
+          <div className="absolute right-0 top-0 z-30">
+            <AccountMenu />
+          </div>
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-primary">Bảo trì & sửa chữa</p>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Yêu cầu bảo trì thiết bị</h1>

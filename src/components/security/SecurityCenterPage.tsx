@@ -7,6 +7,7 @@ import {
   resolveAnomaly,
   updateSecurityEvent,
 } from '../../services/securityApi';
+import { getMyHomes } from '../../services/homeApi';
 import type { AnomalyStatus, DeviceAnomaly, SecurityEvent, SecurityEventStatus } from '../../types/security';
 import { useAppSelector } from '../../store/hooks';
 import { DashboardNavRail } from '../home/DashboardNavRail';
@@ -70,12 +71,25 @@ export function SecurityCenterPage() {
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [workingId, setWorkingId] = useState<string | null>(null);
+  const [cameraHomeId, setCameraHomeId] = useState<string>();
   const [stats, setStats] = useState({ events: 0, pending: 0, openAnomalies: 0 });
   const [latest, setLatest] = useState<{ events: SecurityEvent[]; anomalies: DeviceAnomaly[] }>({ events: [], anomalies: [] });
 
   // Bumping `request` (re)loads a list page; bumping `statsVersion` reloads the stat row.
   const [request, setRequest] = useState({ page: 0, version: 0 });
   const [statsVersion, setStatsVersion] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    getMyHomes()
+      .then((homes) => {
+        if (active) setCameraHomeId(homes.find((home) => home.homeId === homeId && home.hasCamera === true)?.homeId);
+      })
+      .catch(() => {
+        if (active) setCameraHomeId(undefined);
+      });
+    return () => { active = false; };
+  }, [homeId]);
 
   useEffect(() => {
     let active = true;
@@ -224,11 +238,13 @@ export function SecurityCenterPage() {
           <StatCard icon="shield" tone="accent" label="Sự kiện an ninh" value={stats.events} />
           <StatCard icon="alert" tone="warn" label="Chưa xử lý" value={stats.pending} />
           <StatCard icon="activity" tone="danger" label="Bất thường đang mở" value={stats.openAnomalies} />
-          <button type="button" className="sec-stat sec-stat-link" onClick={() => navigate(`/home/${homeId}/fall-detection`)}>
-            <i className="sec-dot" aria-hidden={true} />
-            <span>Giám sát té ngã & camera</span>
-            <Icon name="chevron" size={18} />
-          </button>
+          {cameraHomeId === homeId && (
+            <button type="button" className="sec-stat sec-stat-link" onClick={() => navigate(`/home/${homeId}/fall-detection`)}>
+              <i className="sec-dot" aria-hidden={true} />
+              <span>Giám sát té ngã & camera</span>
+              <Icon name="chevron" size={18} />
+            </button>
+          )}
         </section>
 
         {error && (

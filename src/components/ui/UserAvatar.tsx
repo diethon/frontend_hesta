@@ -3,7 +3,7 @@ import { useState } from 'react';
 interface UserAvatarProps {
   src?: string | null;
   name: string;
-  size: number;
+  size?: number;
   className?: string;
   fallbackClassName?: string;
   loading?: 'eager' | 'lazy';
@@ -24,10 +24,10 @@ export function UserAvatar({
   return (
     <div
       style={{
-        width: `${size}px`,
-        height: `${size}px`,
-        minWidth: `${size}px`,
-        minHeight: `${size}px`,
+        width: size ?? '100%',
+        height: size ?? '100%',
+        minWidth: size,
+        minHeight: size,
       }}
       className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full ${className}`}
     >

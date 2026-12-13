@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { VoiceAssistantButton } from './VoiceAssistant';
 import { NotificationBell } from '../notification/NotificationBell';
+import { AccountMenu } from './AccountMenu';
 import './pageHero.css';
 
 /** Large page header with a soft room photo on the right (Security, Profile). */
@@ -20,7 +21,7 @@ export function PageHero({ eyebrow, title, subtitle, userInitial }: {
       <div className="top-actions">
         <VoiceAssistantButton />
         <NotificationBell />
-        <div className="avatar">{userInitial}</div>
+        <AccountMenu initial={userInitial} />
       </div>
     </header>
   );

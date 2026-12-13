@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router';
 import { Icon, type IconName } from './HomeIcons';
 import { HestaLogoMark } from '../ui/AppSidebar';
+import { UserAvatar } from '../ui/UserAvatar';
 import { notify } from '../ui/notify';
 import type { UserResponse } from '../../types/auth';
 import { useAppSelector } from '../../store/hooks';
@@ -138,10 +139,6 @@ export const DashboardNavRail: React.FC<DashboardNavRailProps> = ({
     }
   };
 
-  const userInitial = user?.fullName
-    ? user.fullName.trim().split(' ').slice(-1)[0]?.charAt(0).toUpperCase() || 'M'
-    : 'M';
-
   return (
     <aside className="nav-rail glass-g2">
       <div className="brand" title={brandTitle}>
@@ -202,7 +199,7 @@ export const DashboardNavRail: React.FC<DashboardNavRailProps> = ({
           title={user?.fullName || 'Tài khoản của bạn'}
           onClick={onOpenProfile ?? (() => navigate('/profile'))}
         >
-          {userInitial}
+          <UserAvatar src={user?.avatarUrl} name={user?.fullName || user?.email || '?'} />
         </button>
       </div>
     </aside>

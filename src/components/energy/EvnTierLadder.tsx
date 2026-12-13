@@ -11,7 +11,6 @@ import { Layers, ChevronDown, ChevronUp, AlertTriangle, CheckCircle2, Info } fro
 interface EvnTierLadderProps {
   totalKwh: number;
   projectedMonthKwh: number;
-  currentTier: number;
   period: '24H' | '7D' | '30D';
   monthlyTotalKwh?: number;
 }
@@ -26,6 +25,7 @@ export const EvnTierLadder: React.FC<EvnTierLadderProps> = ({
   // Use monthly accumulated kWh (30D) when inspecting shorter windows so EVN ladder matches billing cycle
   const isMonthlyDerived = period !== '30D' && monthlyTotalKwh !== undefined;
   const referenceKwh = isMonthlyDerived ? monthlyTotalKwh : (totalKwh || 0);
+  const hasConsumption = referenceKwh > 0;
 
   const splitData = computeEvnCostSplit(referenceKwh);
   const tierColor = getTierColorClass(splitData.computedTier);
@@ -43,15 +43,17 @@ export const EvnTierLadder: React.FC<EvnTierLadderProps> = ({
               Bậc Thang EVN
             </h3>
           </div>
-          <span
-            className={`text-xs font-extrabold px-2.5 py-1 rounded-full border tabular-nums ${tierColor.badge}`}
-          >
-            Bậc {splitData.computedTier}
-          </span>
+          {hasConsumption && (
+            <span
+              className={`text-xs font-extrabold px-2.5 py-1 rounded-full border tabular-nums ${tierColor.badge}`}
+            >
+              Bậc {splitData.computedTier}
+            </span>
+          )}
         </div>
 
         {/* Current Tier Guidance Box */}
-        <div className="mt-3.5 p-3.5 rounded-2xl bg-[#f8fafc] border border-[#cbd5e1] space-y-2.5">
+        <div hidden={!hasConsumption} className="mt-3.5 p-3.5 rounded-2xl bg-[#f8fafc] border border-[#cbd5e1] space-y-2.5">
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-[#0f172a] flex items-center gap-1.5">
               <span>{isMonthlyDerived ? 'Tích lũy tháng này:' : 'Mức tích lũy:'}</span>
@@ -109,7 +111,7 @@ export const EvnTierLadder: React.FC<EvnTierLadderProps> = ({
       {/* 6 Steps Ladder List */}
       <div className="space-y-1.5">
         {splitData.tiers.map((t) => {
-          const isCurrent = t.tier === splitData.computedTier;
+          const isCurrent = hasConsumption && t.tier === splitData.computedTier;
           const isPassed = t.tier < splitData.computedTier;
           const stepColor = getTierColorClass(t.tier);
 

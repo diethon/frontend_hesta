@@ -34,6 +34,7 @@ import {
 import { DashboardNavRail } from '../home/DashboardNavRail';
 import { DashboardBottomNav } from '../home/DashboardBottomNav';
 import { NotificationBell } from '../notification/NotificationBell';
+import { AccountMenu } from '../ui/AccountMenu';
 import { notify } from '../ui/notify';
 import { getErrorMessage } from '../../utils/errors';
 import { ContractDocumentView } from './ContractDocumentView';
@@ -303,16 +304,19 @@ export const UserContractsPage: React.FC<UserContractsPageProps> = ({ user }) =>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5 pb-24 lg:pb-12">
         {/* TopBar */}
-        <header className="print:hidden flex flex-wrap items-center justify-between gap-3 py-2 border-b border-line/60">
+        <header className="print:hidden relative flex flex-wrap items-center justify-between gap-3 py-2 border-b border-line/60">
+          <div className="absolute right-0 top-2 z-30">
+            <AccountMenu />
+          </div>
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-text">
+            <h1 className="pr-14 text-xl sm:text-2xl font-bold tracking-tight text-text">
               Hợp đồng Lắp đặt HESTA
             </h1>
-            <p className="text-xs text-muted mt-0.5">
+            <p className="pr-14 text-xs text-muted mt-0.5">
               Theo dõi báo giá, thương lượng điều khoản, ký hợp đồng điện tử, xác nhận đặt cọc và nhận bàn giao nhà
             </p>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 lg:mr-14">
             <button
               type="button"
               onClick={() => {
