@@ -119,6 +119,33 @@ test('session restoration happens before protected routes render', () => {
   assert.equal(redirects[0]?.replace, true);
 });
 
+test('dashboard only offers fullscreen for a camera plan and labels the preview until a frame arrives', () => {
+  const cache = loadSource('src/services/queryCache.ts');
+  const { myHomesKey } = loadSource('src/services/homeApi.ts');
+  const { homeDevicesKey } = loadSource('src/services/deviceApi.ts');
+  const home = { homeId: 'home-1', homeName: 'Nhà A', role: 'OWNER' };
+  try {
+    cache.setCacheValue(myHomesKey(), [{ ...home, hasCamera: false }]);
+    assert.doesNotMatch(renderRoute('/home', user), /camera-card|Xem camera toàn màn hình/);
+
+    cache.setCacheValue(myHomesKey(), [{ ...home, hasCamera: true }]);
+    cache.setCacheValue(homeDevicesKey(home.homeId), [{
+      id: 'fan', homeId: home.homeId, name: 'Quạt', deviceType: 'FAN',
+      status: 'ONLINE', currentState: { power: 'ON', watts: 0 },
+    }]);
+    const html = renderRoute('/home', user);
+    const button = html.match(/<button[^>]*aria-label="Xem camera toàn màn hình"[^>]*>/)?.[0];
+    assert.ok(button);
+    assert.doesNotMatch(button, /disabled/);
+    assert.match(html, /Ảnh minh họa/);
+    assert.doesNotMatch(html, /TRỰC TIẾP/);
+    assert.match(html, /title="Tải tức thời của các thiết bị đang hoạt động\./);
+    assert.match(html, />0 W</);
+  } finally {
+    cache.clearAllCache();
+  }
+});
+
 test('home navigation keeps all menu entries and the same order on feature pages', () => {
   const labels = ['Tổng quan', 'Thiết bị', 'Digital Twin', 'Tiêu thụ điện', 'Kịch bản', 'Tự động hóa', 'Thành viên'];
   for (const path of ['/home', '/home/home-1/devices', '/home/home-1/energy', '/homes/home-1/scenes', '/homes/home-1/automation-rules', '/homes/home-1/recommendations', '/homes/home-1/members']) {
@@ -135,6 +162,32 @@ test('home navigation keeps all menu entries and the same order on feature pages
     // Admin is redirected to /admin from all home feature pages
     renderRoute(path, admin);
     assert.equal(redirects[0]?.to, '/admin');
+  }
+});
+
+test('account avatar is an interactive disclosure on each user header', () => {
+  for (const path of ['/home', '/home/home-1/devices', '/home/home-1/energy',
+    '/homes/home-1/members', '/homes/home-1/security', '/homes/home-1/maintenance', '/contracts']) {
+    const html = renderRoute(path, user);
+    assert.match(html, /<button[^>]*aria-label="Tài khoản cá nhân"[^>]*aria-expanded="false"/, path);
+  }
+});
+
+test('profile and home avatar buttons share the user photo or the first initial', () => {
+  const avatarUrl = 'https://images.example.test/routing-user.jpg';
+  const sharedButtons = ['Tài khoản cá nhân', 'Hồ sơ tài khoản'];
+  for (const path of ['/profile', '/home']) {
+    const withPhoto = renderRoute(path, { ...user, avatarUrl });
+    const withoutPhoto = renderRoute(path, user);
+    const labels = path === '/profile' ? ['Thay đổi ảnh đại diện', ...sharedButtons] : sharedButtons;
+    for (const label of labels) {
+      const button = new RegExp(`<button[^>]*aria-label="${label}"[^>]*>.*?</button>`, 's');
+      const photo = withPhoto.match(button)?.[0] ?? '';
+      const fallback = withoutPhoto.match(button)?.[0] ?? '';
+      assert.equal(photo.match(/<img[^>]*\ssrc="([^"]+)"/)?.[1], avatarUrl, `${path} ${label}`);
+      assert.doesNotMatch(fallback, /<img\b/, `${path} ${label}`);
+      assert.match(fallback, />R</, `${path} ${label}`);
+    }
   }
 });
 

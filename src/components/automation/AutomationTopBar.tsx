@@ -1,6 +1,7 @@
 import React from 'react';
 import { VoiceAssistantButton } from '../ui/VoiceAssistant';
 import { NotificationBell } from '../notification/NotificationBell';
+import { AccountMenu } from '../ui/AccountMenu';
 import { IconButton } from '../home/HomeIcons';
 
 export interface AutomationTopBarProps {
@@ -56,7 +57,7 @@ export const AutomationTopBar: React.FC<AutomationTopBarProps> = ({
         )}
         <VoiceAssistantButton />
         <NotificationBell />
-        <div className="avatar">{userInitial}</div>
+        <AccountMenu initial={userInitial} />
       </div>
     </header>
   );

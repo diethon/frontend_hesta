@@ -21,7 +21,8 @@ import { DashboardBottomNav } from "./DashboardBottomNav";
 import { getMyHomes, createHome, updateHome, myHomesKey } from "../../services/homeApi";
 import { getRooms, homeRoomsKey } from "../../services/roomApi";
 import { getDevicesByHome, sendManualPowerCommand, homeDevicesKey } from "../../services/deviceApi";
-import { normalizeSensorReadingPatch, resolveDefaultDeviceWattage } from "../device/deviceHelpers";
+import { normalizeSensorReadingPatch } from "../device/deviceHelpers";
+import { calculateActivePowerWatts } from "../device/devicePageHelpers";
 import { getScenes, getCachedScenes } from "../../services/sceneApi";
 import { realtimeEventDispatcher } from "../../realtime/realtimeEvents";
 import { useRealtimeRefetch } from "../../realtime/useRealtimeRefetch";
@@ -47,7 +48,6 @@ import { notify } from '../ui/notify';
 
 interface HomePageProps {
   user: UserResponse;
-  onLogout: () => void;
 }
 
 function retainSelectedHome(
@@ -83,7 +83,6 @@ function isDeviceOn(d: DeviceResponse): boolean {
 
 export const HomePage: React.FC<HomePageProps> = ({
   user,
-  onLogout,
 }) => {
   // Hooks called unconditionally at top of component
   const dispatch = useAppDispatch();
@@ -142,15 +141,9 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   const fetchHomes = useCallback(async () => {
     try {
-      const homes = (await getMyHomes()) as HomeOption[];
+      const homes = await getMyHomes();
       setHomesList(homes || []);
-      if (homes && homes.length > 0) {
-        setUserHome((prev) => {
-          if (!prev) return homes[0];
-          const exists = homes.find((home) => home.homeId === prev.homeId);
-          return exists ? prev : homes[0];
-        });
-      }
+      setUserHome((prev) => retainSelectedHome(homes || [], prev));
     } catch (err) {
       console.error("Failed to fetch homes", err);
     }
@@ -440,14 +433,16 @@ export const HomePage: React.FC<HomePageProps> = ({
     setIsOnboardingModalOpen(false);
   };
 
+  const lights = devices.filter((device) =>
+    device.homeId === userHome?.homeId && (device.deviceType === 'LIGHT' || device.deviceType === 'LED_RGB')
+  );
+  const controllableLights = lights.filter((device) =>
+    device.accessLevel !== 'VIEW' && device.accessLevel !== 'NONE' && device.status !== 'UNCLAIMED'
+  );
+
   // Turn off all lights quick handler
   const handleTurnOffAllLights = async () => {
-    const activeLights = devices.filter((d) => {
-      if (d.accessLevel === 'VIEW' || d.accessLevel === 'NONE') return false;
-      const isLight = d.deviceType === 'LIGHT' || d.deviceType === 'LED_RGB';
-      const isPowerOn = d.currentState?.power === 'ON' || d.currentState?.power === true;
-      return isLight && isPowerOn;
-    });
+    const activeLights = controllableLights.filter(isDeviceOn);
 
     if (activeLights.length === 0) {
       notify.info('Không có đèn nào đang bật.');
@@ -472,31 +467,13 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   // Compute live aggregates from devices
   const onlineDevicesCount = devices.filter((d) => d.status === 'ONLINE').length;
-  const activeLightsCount = devices.filter((d) => {
-    const isLight = d.deviceType === 'LIGHT' || d.deviceType === 'LED_RGB';
-    const isPowerOn = d.currentState?.power === 'ON' || d.currentState?.power === true;
-    return isLight && isPowerOn;
-  }).length;
+  const activeLightsCount = lights.filter((device) => device.status === 'ONLINE' && isDeviceOn(device)).length;
 
-  // Build breakdown map from 24H analytics
-  const breakdownMap = new Map<string, DeviceEnergyBreakdown>();
-  if (energyAnalytics?.breakdown) {
-    for (const item of energyAnalytics.breakdown) {
-      breakdownMap.set(item.deviceId, item);
-    }
+  const breakdownMap: Record<string, DeviceEnergyBreakdown> = {};
+  for (const item of energyAnalytics?.breakdown ?? []) {
+    breakdownMap[item.deviceId] = item;
   }
-
-  // Real active power watts (0 if no device on)
-  const activePowerWatts = devices.reduce((sum, d) => {
-    if (!isDeviceOn(d)) return sum;
-    const rawWattage =
-      d.currentState?.watts ??
-      d.currentState?.powerWatts ??
-      d.settings?.wattage ??
-      breakdownMap.get(d.id)?.wattage ??
-      resolveDefaultDeviceWattage(d.deviceType);
-    return sum + Number(rawWattage || 0);
-  }, 0);
+  const activePowerWatts = calculateActivePowerWatts(devices, breakdownMap);
 
   // Compute real average temperature & humidity
   const tempDevices = devices.filter((d) => d.currentState?.temperature != null);
@@ -564,8 +541,6 @@ export const HomePage: React.FC<HomePageProps> = ({
           onSelectHome={(h) => setUserHome(h)}
           onOpenCreateHome={() => setIsCreateModalOpen(true)}
           onOpenRenameHome={(h) => handleOpenRename(h)}
-          onOpenProfile={() => navigate('/profile')}
-          onLogout={onLogout}
           avgTemp={avgTemp}
           avgHum={avgHum}
           totalDevices={devices.length}
@@ -601,15 +576,18 @@ export const HomePage: React.FC<HomePageProps> = ({
               }}
             />
 
-            <HomeHeroLiveCamera
-              homeId={userHome?.homeId}
-              totalDevices={devices.length}
-              onlineDevices={onlineDevicesCount}
-              activeLightsCount={activeLightsCount}
-              avgTemperature={avgTemp ?? undefined}
-              avgHumidity={avgHum ?? undefined}
-              activePowerWatts={activePowerWatts}
-            />
+            {userHome?.hasCamera === true && (
+              <HomeHeroLiveCamera
+                key={userHome.homeId}
+                homeId={userHome.homeId}
+                totalDevices={devices.length}
+                onlineDevices={onlineDevicesCount}
+                activeLightsCount={activeLightsCount}
+                avgTemperature={avgTemp ?? undefined}
+                avgHumidity={avgHum ?? undefined}
+                activePowerWatts={activePowerWatts}
+              />
+            )}
 
             <HomeRoomsWidget
               homeId={userHome?.homeId}
@@ -623,7 +601,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <HomeQuickScenes
               homeId={userHome?.homeId}
               scenes={scenes}
-              onTurnOffAllLights={handleTurnOffAllLights}
+              onTurnOffAllLights={controllableLights.length > 0 ? handleTurnOffAllLights : undefined}
               onOpenSceneManagement={() => {
                 if (userHome?.homeId) {
                   navigate(`/homes/${encodeURIComponent(userHome.homeId)}/scenes`);

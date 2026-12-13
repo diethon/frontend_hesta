@@ -1,36 +1,44 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
-import { Camera, Minimize2, RefreshCw } from 'lucide-react';
+import { useLocation, useNavigate, useParams } from 'react-router';
+import { Minimize2 } from 'lucide-react';
 import { getMyHomes } from '../../services/homeApi';
 import { useAppSelector } from '../../store/hooks';
 import { selectAccessToken, selectCurrentHomeId } from '../../store/selectors';
 import { FallCameraImage } from './FallCameraImage';
+import { useFallCamera } from './useFallCamera';
 
 export const FallDetectionPage: React.FC = () => {
   const navigate = useNavigate();
+  const illustrationOnly = useLocation().state?.illustrationOnly === true;
   const { homeId: routeHomeId } = useParams<{ homeId: string }>();
   const currentHomeId = useAppSelector(selectCurrentHomeId);
   const accessToken = useAppSelector(selectAccessToken);
-  const [defaultHome, setDefaultHome] = useState<{ accessToken: string; homeId?: string }>();
-  const homeId = routeHomeId ?? currentHomeId ?? (defaultHome?.accessToken === accessToken ? defaultHome?.homeId : undefined);
-  const [failedStream, setFailedStream] = useState<{ homeId: string; accessToken: string }>();
-  const streamError = failedStream?.homeId === homeId && failedStream?.accessToken === accessToken;
-  const [reloadKey, setReloadKey] = useState(0);
-
-  const markUnavailable = useCallback(() => {
-    if (homeId && accessToken) setFailedStream({ homeId, accessToken });
-  }, [homeId, accessToken]);
+  const requestedHomeId = routeHomeId ?? currentHomeId;
+  const [access, setAccess] = useState<{
+    accessToken: string;
+    requestedHomeId?: string | null;
+    homeId?: string;
+    failed?: boolean;
+  }>();
+  const [retry, setRetry] = useState(0);
+  const checked = access && access.accessToken === accessToken && access.requestedHomeId === requestedHomeId;
+  const homeId = checked ? access.homeId : undefined;
+  const { online, isLive, onLiveChange, onUnavailable } = useFallCamera(
+    illustrationOnly ? undefined : homeId, accessToken,
+  );
 
   useEffect(() => {
-    if (!accessToken || routeHomeId || currentHomeId) return;
+    if (!accessToken) return;
     let active = true;
     void getMyHomes().then((homes) => {
-      if (active) setDefaultHome({ accessToken, homeId: homes[0]?.homeId });
+      if (!active) return;
+      const home = requestedHomeId ? homes.find(item => item.homeId === requestedHomeId) : homes[0];
+      setAccess({ accessToken, requestedHomeId, homeId: home?.hasCamera === true ? home.homeId : undefined });
     }).catch(() => {
-      if (active) setDefaultHome({ accessToken });
+      if (active) setAccess({ accessToken, requestedHomeId, failed: true });
     });
     return () => { active = false; };
-  }, [accessToken, routeHomeId, currentHomeId]);
+  }, [accessToken, requestedHomeId, retry]);
 
   const enteredFullscreenRef = useRef(
     typeof document !== 'undefined' && Boolean(document.fullscreenElement)
@@ -45,8 +53,8 @@ export const FallDetectionPage: React.FC = () => {
         // Ignore exitFullscreen errors in restricted browser contexts
       });
     }
-    navigate('/home');
-  }, [navigate]);
+    navigate(requestedHomeId ? `/home?homeId=${encodeURIComponent(requestedHomeId)}` : '/home', { replace: true });
+  }, [navigate, requestedHomeId]);
 
   useEffect(() => {
     if (typeof document !== 'undefined' && document.fullscreenElement) {
@@ -76,50 +84,47 @@ export const FallDetectionPage: React.FC = () => {
     };
   }, [exitToHome]);
 
-  useEffect(() => {
-    if (!streamError) return;
-    const retryTimer = window.setTimeout(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      setReloadKey((prev) => prev + 1);
-      setFailedStream(undefined);
-    }, 3500);
-    return () => window.clearTimeout(retryTimer);
-  }, [streamError]);
-
   return (
     <div
       id="main-content"
       role="main"
-      className="fixed inset-0 z-40 w-screen h-screen bg-black overflow-hidden flex items-center justify-center group"
+      className="fixed inset-0 z-40 bg-app overflow-hidden flex items-center justify-center"
     >
-      {!streamError && homeId && accessToken ? (
-        <FallCameraImage
-          key={`${homeId}:${reloadKey}`}
-          homeId={homeId}
-          accessToken={accessToken}
-          alt="Camera trực tiếp toàn màn hình"
-          className="w-full h-full object-contain select-none"
-          onUnavailable={markUnavailable}
-        />
+      {homeId && accessToken ? (
+        <>
+          {!isLive && (
+            <>
+              <img src="/camera_living_room.jpg" className="absolute inset-0 w-full h-full object-cover" alt="" />
+              <span className="absolute top-4 left-4 rounded-full bg-surface text-text px-3 py-2 text-sm font-semibold shadow-sm">
+                Ảnh minh họa
+              </span>
+            </>
+          )}
+          {online && (
+            <FallCameraImage
+              homeId={homeId}
+              accessToken={accessToken}
+              alt="Camera trực tiếp toàn màn hình"
+              className={isLive ? 'w-full h-full object-contain select-none' : 'invisible'}
+              onLiveChange={onLiveChange}
+              onUnavailable={onUnavailable}
+            />
+          )}
+        </>
       ) : (
-        <div className="flex flex-col items-center justify-center gap-4 text-center px-6">
-          <div className="w-12 h-12 rounded-2xl bg-white/10 text-white/80 flex items-center justify-center">
-            <Camera className="w-6 h-6" />
-          </div>
-          <p className="text-sm font-medium text-white/85">
-            Không kết nối được camera
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setReloadKey((prev) => prev + 1);
-              setFailedStream(undefined);
-            }}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold border border-white/20 backdrop-blur-md transition-colors cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Kết nối lại</span>
-          </button>
+        <div className="text-center px-6 text-text" role="status">
+          {!checked ? 'Đang kiểm tra quyền xem camera…' : access.failed ? (
+            <>
+              <p>Không kiểm tra được quyền xem camera.</p>
+              <button
+                type="button"
+                className="mt-3 rounded-xl bg-sidebar px-4 py-3 hover:bg-sidebar-hover"
+                onClick={() => { setAccess(undefined); setRetry(value => value + 1); }}
+              >
+                Thử lại
+              </button>
+            </>
+          ) : 'Camera không khả dụng cho nhà này.'}
         </div>
       )}
 
@@ -128,7 +133,7 @@ export const FallDetectionPage: React.FC = () => {
         onClick={exitToHome}
         aria-label="Thoát toàn màn hình"
         title="Thoát toàn màn hình (Esc)"
-        className="absolute top-4 right-4 z-10 w-10 h-10 rounded-full bg-black/50 hover:bg-black/75 text-white border border-white/20 backdrop-blur-md flex items-center justify-center opacity-70 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+        className="absolute top-4 right-4 z-10 w-11 h-11 rounded-full bg-surface text-text shadow-sm hover:bg-sidebar-hover flex items-center justify-center cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
       >
         <Minimize2 className="w-5 h-5" />
       </button>

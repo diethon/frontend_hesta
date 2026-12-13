@@ -11,10 +11,8 @@ import { selectCurrentUser, selectSessionInitialized } from '../store/selectors'
 import type { AuthResponse, UserResponse } from '../types/auth';
 import { invitationSearch, readNavigationState } from './navigation';
 
-export function useRouteSession() {
+export function useSessionActions() {
   const dispatch = useAppDispatch();
-  const initialized = useAppSelector(selectSessionInitialized);
-  const user = useAppSelector(selectCurrentUser);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -26,6 +24,25 @@ export function useRouteSession() {
     dispatch(currentHomeCleared());
     dispatch(realtimeReset());
   }, [dispatch]);
+
+  const logout = () => {
+    endSession();
+    navigate({ pathname: '/login', search: location.search, hash: location.hash }, {
+      replace: true,
+      state: { ...readNavigationState(location.state), returnTo: undefined },
+    });
+  };
+
+  return { endSession, logout };
+}
+
+export function useRouteSession() {
+  const dispatch = useAppDispatch();
+  const initialized = useAppSelector(selectSessionInitialized);
+  const user = useAppSelector(selectCurrentUser);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { endSession, logout } = useSessionActions();
 
   useEffect(() => subscribeSessionExpired(() => {
     endSession();
@@ -52,14 +69,6 @@ export function useRouteSession() {
     persistCurrentUser(updatedUser);
     dispatch(currentUserUpdated(updatedUser));
   }, [dispatch]);
-
-  const logout = () => {
-    endSession();
-    navigate({ pathname: '/login', search: location.search, hash: location.hash }, {
-      replace: true,
-      state: { ...readNavigationState(location.state), returnTo: undefined },
-    });
-  };
 
   return { initialized, user, login, logout, updateUser };
 }

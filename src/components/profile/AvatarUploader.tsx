@@ -53,7 +53,7 @@ export const AvatarUploader: React.FC<{
         className="relative shrink-0 rounded-full bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] ring-4 ring-[#eff6ff] border border-[#3b82f6]/40 flex items-center justify-center text-white font-bold shadow-md cursor-pointer group overflow-hidden"
         onClick={() => !isUploading && fileInputRef.current?.click()}
       >
-        <UserAvatar src={user.avatarUrl} name={user.fullName} size={size} fallbackClassName="text-3xl font-bold text-white" />
+        <UserAvatar src={user.avatarUrl} name={user.fullName || user.email} size={size} fallbackClassName="text-3xl font-bold text-white" />
         <div className="absolute inset-0 bg-[#0f172a]/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
           <Camera aria-hidden={true} className="w-6 h-6 text-white" />
         </div>

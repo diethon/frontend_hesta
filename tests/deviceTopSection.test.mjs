@@ -30,6 +30,7 @@ const helpersRequire = (id) => {
 };
 new Function('module', 'exports', 'require', helpersJs)(helpersModule, helpersModule.exports, helpersRequire);
 const {
+  calculateActivePowerWatts,
   formatWattage,
   mapDeviceToUI,
   getDeviceRatedWattage,
@@ -161,10 +162,19 @@ test('DevicesOverviewStrip renders loaded values and captions correctly', () => 
   // Wattage & caption
   assert.match(html, /450 W/);
   assert.match(html, /Công suất phụ tải/);
+  assert.match(html, /title="Tải tức thời của các thiết bị đang hoạt động\./);
   // Today kWh, VND, and Chi tiết link
   assert.match(html, /3,5/);
   assert.match(html, /kWh/);
   assert.match(html, /Chi tiết/);
+});
+
+test('DevicesOverviewStrip avoids device status claims for an empty home', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(DevicesOverviewStrip, { onlineCount: 0, totalCount: 0, offlineCount: 0, activeCount: 0 })
+  );
+  assert.match(html, /Chưa có thiết bị/);
+  assert.doesNotMatch(html, /Tất cả trực tuyến|Tất cả đang tắt/);
 });
 
 test('DevicesOverviewStrip renders zero/inactive captions accurately', () => {
@@ -316,20 +326,60 @@ test('mapDeviceToUI ignores and purges stale hesta_wattage_* localStorage overri
   }
 });
 
+function powerDevice(deviceType, settings = {}, currentState = { power: 'ON' }) {
+  return {
+    id: `id-${deviceType}`,
+    homeId: 'home-a',
+    name: deviceType,
+    deviceType,
+    status: 'ONLINE',
+    currentState,
+    settings,
+  };
+}
+
+test('calculateActivePowerWatts totals five lights, a fan and a TV using measurements before ratings', () => {
+  const lights = Array.from({ length: 5 }, (_, i) => ({
+    ...powerDevice('LIGHT', { wattage: 9 }),
+    id: `light-${i}`,
+  }));
+  const fan = powerDevice('FAN', { wattage: 75 }, { power: true, watts: '60' });
+  const tv = powerDevice('TV', { wattage: 120 }, { power: 'ON', powerWatts: 88 });
+  assert.equal(calculateActivePowerWatts([...lights, fan, tv]), 193);
+});
+
+test('calculateActivePowerWatts skips offline and inactive devices even with a previous measurement', () => {
+  const fan = powerDevice('FAN', {}, { power: 'ON', watts: 60 });
+  assert.equal(calculateActivePowerWatts([]), 0);
+  assert.equal(calculateActivePowerWatts([
+    { ...fan, status: 'OFFLINE' },
+    powerDevice('TV', {}, { power: 'OFF', watts: 88 }),
+    powerDevice('LIGHT', {}, { power: false, watts: 9 }),
+    powerDevice('SMART_PLUG', {}, { watts: 500 }),
+  ]), 0);
+});
+
+test('a realtime power reading supersedes a previous reading under another key', () => {
+  const fan = powerDevice('FAN', { wattage: 75 }, { power: 'ON', watts: 60 });
+  for (const [metric, value] of [['ACTIVE_POWER', 30], ['POWER', 0]]) {
+    const patch = deviceHelpersModule.exports.normalizeSensorReadingPatch(metric, value);
+    fan.currentState = { ...fan.currentState, ...patch };
+    assert.equal(fan.currentState.power, 'ON');
+    assert.equal(calculateActivePowerWatts([fan]), value);
+  }
+});
+
+test('calculateActivePowerWatts keeps measured zero and falls back for invalid readings', () => {
+  const measured = watts => powerDevice('FAN', { wattage: 75 }, { power: 'ON', watts });
+  assert.equal(calculateActivePowerWatts([measured(0)]), 0);
+  for (const invalid of [-1, Infinity, 'invalid', ' ', null, false]) {
+    assert.equal(calculateActivePowerWatts([measured(invalid)]), 75);
+  }
+  assert.equal(calculateActivePowerWatts([powerDevice('TV', { wattage: -1 })]), 120);
+});
+
 test('getDeviceRatedWattage prioritizes settings -> breakdown -> Backend-aligned defaults', () => {
-  const mk = (deviceType, settings = {}) =>
-    mapDeviceToUI(
-      {
-        id: `id-${deviceType}`,
-        name: deviceType,
-        deviceType,
-        status: 'ONLINE',
-        currentState: { power: 'ON' },
-        settings,
-      },
-      {},
-      {}
-    );
+  const mk = powerDevice;
 
   // 1. Custom DB settings wins over breakdown and default
   assert.equal(getDeviceRatedWattage(mk('AIR_CONDITIONER', { wattage: 2000 }), 1500), 2000);

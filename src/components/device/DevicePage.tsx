@@ -55,7 +55,7 @@ import {
   DEVICE_TYPE_FILTER_OPTIONS,
   mapDeviceToUI,
   formatLastSeenVi,
-  getDeviceRatedWattage,
+  calculateActivePowerWatts,
   getDeviceTypeColorClass,
 } from './devicePageHelpers';
 import {
@@ -1319,16 +1319,10 @@ export const DevicePage: React.FC = () => {
     return uiDevices.filter((d) => d.type === 'Đèn' && d.on && !d.offline).length;
   }, [uiDevices]);
 
-  // Estimated load in Watts
-  const totalEstimatedWattage = useMemo(() => {
-    return uiDevices.reduce((sum, d) => {
-      if (d.offline || !d.on) return sum;
-      const bWattage =
-        energyData?.breakdown[d.id]?.wattage ??
-        energyData?.breakdown[d.id]?.ratedPowerWatts;
-      return sum + getDeviceRatedWattage(d, bWattage);
-    }, 0);
-  }, [uiDevices, energyData]);
+  const totalEstimatedWattage = useMemo(
+    () => calculateActivePowerWatts(devices, energyData?.breakdown),
+    [devices, energyData],
+  );
 
   // Filtered devices
   const visibleDevices = useMemo(() => {
