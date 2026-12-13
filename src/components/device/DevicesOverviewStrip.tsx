@@ -1,6 +1,6 @@
 import React from 'react';
 import { Wifi, Power, Zap, ArrowUpRight, ChevronRight } from 'lucide-react';
-import { formatWattage } from './devicePageHelpers';
+import { ACTIVE_POWER_TOOLTIP, formatWattage } from './devicePageHelpers';
 
 export interface DevicesOverviewStripProps {
   onlineCount?: number;
@@ -110,7 +110,7 @@ export const DevicesOverviewStrip: React.FC<DevicesOverviewStripProps> = ({
         <article className="rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-2.5 bg-gradient-to-br from-[#ffffff] to-[#fffbeb] border border-[#f59e0b]/55 shadow-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#b45309]">Tải tức thời</span>
-            <span className="w-8 h-8 rounded-xl bg-[#fef3c7] border border-[#f59e0b]/45 text-[#d97706] flex items-center justify-center shrink-0">
+            <span title={ACTIVE_POWER_TOOLTIP} className="w-8 h-8 rounded-xl bg-[#fef3c7] border border-[#f59e0b]/45 text-[#d97706] flex items-center justify-center shrink-0">
               <Zap className="w-4 h-4 shrink-0" aria-hidden="true" />
             </span>
           </div>

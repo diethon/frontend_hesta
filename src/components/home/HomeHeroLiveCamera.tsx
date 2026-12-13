@@ -1,11 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { Icon } from './HomeIcons';
 import { notify } from '../ui/notify';
-import { fallDetectionService, resetAiStatusCache, type AiEdgeStatusResponse } from '../../services/fallDetectionService';
+import { fallDetectionService } from '../../services/fallDetectionService';
 import { useAppSelector } from '../../store/hooks';
 import { selectAccessToken, selectCurrentUser } from '../../store/selectors';
 import { FallCameraImage } from '../emergency/FallCameraImage';
+import { useFallCamera } from '../emergency/useFallCamera';
+import { ACTIVE_POWER_TOOLTIP, formatWattage } from '../device/devicePageHelpers';
 
 export type CameraState = 'live' | 'loading' | 'offline' | 'empty';
 
@@ -35,24 +37,13 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
   const accessToken = useAppSelector(selectAccessToken);
   const [selectedCamera, setSelectedCamera] = useState('Camera phòng khách');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [cameraStatus, setCameraStatus] = useState<{
-    homeId: string;
-    accessToken: string;
-    data: AiEdgeStatusResponse | null;
-  }>();
-  const [liveScope, setLiveScope] = useState<{ homeId: string; accessToken: string }>();
-  const status = cameraStatus?.homeId === homeId && cameraStatus?.accessToken === accessToken
-    ? cameraStatus?.data
-    : undefined;
-  const isCameraOnline = Boolean(status && (status.is_camera_online ?? status.camera_health?.is_online ?? true));
+  const { status, online, isLive: hasFrame, onLiveChange, onUnavailable } = useFallCamera(homeId, accessToken);
   const state = !homeId || !accessToken ? 'empty' : requestedState && requestedState !== 'live'
     ? requestedState
-    : status === undefined ? 'loading' : isCameraOnline ? 'live' : 'offline';
-  const canStream = state === 'live' && selectedCamera === 'Camera phòng khách';
-  const isLive = canStream && liveScope?.homeId === homeId && liveScope?.accessToken === accessToken;
-  const handleLiveChange = useCallback((live: boolean) => {
-    setLiveScope(live && homeId && accessToken ? { homeId, accessToken } : undefined);
-  }, [homeId, accessToken]);
+    : status === undefined ? 'loading' : online ? 'live' : 'offline';
+  const illustrationOnly = selectedCamera !== 'Camera phòng khách';
+  const canStream = state === 'live' && !illustrationOnly;
+  const isLive = canStream && hasFrame;
   const [alertScope, setAlertScope] = useState<{ homeId: string; userId: string } | null>(null);
   const hasFallAlert = alertScope !== null && alertScope.homeId === homeId && alertScope.userId === userId;
 
@@ -69,24 +60,6 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
       });
     }
   }, []);
-
-  useEffect(() => {
-    if (!homeId || !accessToken) return;
-    let isMounted = true;
-    const fetchStatus = async () => {
-      if (document.hidden) return;
-      const data = await fallDetectionService.checkAiStatus(homeId, accessToken);
-      if (isMounted) setCameraStatus({ homeId, accessToken, data });
-    };
-
-    fetchStatus();
-    const interval = setInterval(fetchStatus, 3000);
-    return () => {
-      isMounted = false;
-      clearInterval(interval);
-      resetAiStatusCache();
-    };
-  }, [homeId, accessToken]);
 
   useEffect(() => {
     if (!homeId || !userId) return;
@@ -120,7 +93,8 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
     navigate(
       homeId
         ? `/home/${encodeURIComponent(homeId)}/fall-detection`
-        : '/fall-detection'
+        : '/fall-detection',
+      { state: { illustrationOnly } },
     );
   };
 
@@ -141,7 +115,8 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
             accessToken={accessToken}
             className={`camera-image ${!isLive ? 'invisible' : ''}`}
             alt="Hình ảnh trực tiếp camera an ninh"
-            onLiveChange={handleLiveChange}
+            onLiveChange={onLiveChange}
+            onUnavailable={onUnavailable}
           />
         )}
 
@@ -179,6 +154,8 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
                   type="button"
                   className="camera-name-pill"
                   onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+                  aria-label={`Chọn camera quan sát, hiện tại là ${selectedCamera}`}
+                  aria-expanded={isDropdownOpen}
                   title="Chọn camera quan sát"
                 >
                   <Icon name="camera" size={14} className="opacity-80" />
@@ -244,7 +221,7 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
               </button>
 
               {/* Compact Environment Chip */}
-              {(avgTemperature != null || avgHumidity != null || activePowerWatts > 0) && (
+              {(avgTemperature != null || avgHumidity != null || totalDevices > 0) && (
                 <div className="camera-env-pill">
                   {avgTemperature != null && (
                     <span className="flex items-center gap-1">
@@ -261,12 +238,15 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
                       <span>{avgHumidity.toFixed(0)}%</span>
                     </span>
                   )}
-                  {activePowerWatts > 0 && (
+                  {totalDevices > 0 && (
                     <>
-                      <span className="opacity-40">·</span>
-                      <span className="flex items-center gap-1 text-emerald-400">
+                      {(avgTemperature != null || avgHumidity != null) && <span className="opacity-40">·</span>}
+                      <span
+                        className="flex items-center gap-1 text-emerald-400"
+                        title={ACTIVE_POWER_TOOLTIP}
+                      >
                         <Icon name="energy" size={13} />
-                        <span>{activePowerWatts} W</span>
+                        <span>{formatWattage(activePowerWatts)}</span>
                       </span>
                     </>
                   )}
@@ -297,7 +277,6 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
                 aria-label="Xem camera toàn màn hình"
                 title="Xem camera toàn màn hình"
                 onClick={handleFullscreen}
-                disabled={!isLive}
               >
                 <Icon name="maximize" size={17} />
               </button>

@@ -119,6 +119,33 @@ test('session restoration happens before protected routes render', () => {
   assert.equal(redirects[0]?.replace, true);
 });
 
+test('dashboard only offers fullscreen for a camera plan and labels the preview until a frame arrives', () => {
+  const cache = loadSource('src/services/queryCache.ts');
+  const { myHomesKey } = loadSource('src/services/homeApi.ts');
+  const { homeDevicesKey } = loadSource('src/services/deviceApi.ts');
+  const home = { homeId: 'home-1', homeName: 'Nhà A', role: 'OWNER' };
+  try {
+    cache.setCacheValue(myHomesKey(), [{ ...home, hasCamera: false }]);
+    assert.doesNotMatch(renderRoute('/home', user), /camera-card|Xem camera toàn màn hình/);
+
+    cache.setCacheValue(myHomesKey(), [{ ...home, hasCamera: true }]);
+    cache.setCacheValue(homeDevicesKey(home.homeId), [{
+      id: 'fan', homeId: home.homeId, name: 'Quạt', deviceType: 'FAN',
+      status: 'ONLINE', currentState: { power: 'ON', watts: 0 },
+    }]);
+    const html = renderRoute('/home', user);
+    const button = html.match(/<button[^>]*aria-label="Xem camera toàn màn hình"[^>]*>/)?.[0];
+    assert.ok(button);
+    assert.doesNotMatch(button, /disabled/);
+    assert.match(html, /Ảnh minh họa/);
+    assert.doesNotMatch(html, /TRỰC TIẾP/);
+    assert.match(html, /title="Tải tức thời của các thiết bị đang hoạt động\./);
+    assert.match(html, />0 W</);
+  } finally {
+    cache.clearAllCache();
+  }
+});
+
 test('home navigation keeps all menu entries and the same order on feature pages', () => {
   const labels = ['Tổng quan', 'Thiết bị', 'Digital Twin', 'Tiêu thụ điện', 'Kịch bản', 'Tự động hóa', 'Thành viên'];
   for (const path of ['/home', '/home/home-1/devices', '/home/home-1/energy', '/homes/home-1/scenes', '/homes/home-1/automation-rules', '/homes/home-1/recommendations', '/homes/home-1/members']) {

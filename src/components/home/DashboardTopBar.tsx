@@ -2,16 +2,12 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { Icon, IconButton } from './HomeIcons';
 import type { UserResponse } from '../../types/auth';
+import type { HomeSummary } from '../../services/homeApi';
 import { VoiceAssistantButton } from '../ui/VoiceAssistant';
 import { NotificationBell } from '../notification/NotificationBell';
 import { Sparkles, X, Pencil, Plus, Home, FileText } from 'lucide-react';
 
-export interface HomeOption {
-  homeId: string;
-  homeName: string;
-  role: 'OWNER' | 'MEMBER';
-  accessScope?: 'ALL' | 'CUSTOM';
-}
+export type HomeOption = HomeSummary;
 
 interface DashboardTopBarProps {
   user: UserResponse;
