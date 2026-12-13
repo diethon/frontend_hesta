@@ -58,6 +58,8 @@ export const DevicesOverviewStrip: React.FC<DevicesOverviewStripProps> = ({
           <div className="text-xs flex items-center gap-1.5 min-h-[18px]">
             {loading ? (
               <span className="h-3.5 w-20 bg-[#cbd5e1]/60 rounded animate-pulse block" />
+            ) : totalCount === 0 ? (
+              'Chưa có thiết bị'
             ) : offlineCount !== undefined && offlineCount !== null && offlineCount > 0 ? (
               <>
                 <span className="w-2 h-2 rounded-full bg-[#f59e0b] shrink-0" aria-hidden="true" />
@@ -98,6 +100,8 @@ export const DevicesOverviewStrip: React.FC<DevicesOverviewStripProps> = ({
               <span className="h-3.5 w-24 bg-[#cbd5e1]/60 rounded animate-pulse block" />
             ) : activeCount === undefined || activeCount === null ? (
               '—'
+            ) : totalCount === 0 ? (
+              'Chưa có thiết bị'
             ) : activeCount === 0 ? (
               'Tất cả đang tắt'
             ) : (

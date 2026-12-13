@@ -264,7 +264,7 @@ export const HomeActivityWidget: React.FC<HomeActivityWidgetProps> = ({
 
       <div className="activity-list">
         {displayActivities.length === 0 ? (
-          <div className="py-8 text-center text-xs text-[var(--secondary)]">
+          <div className="col-span-full py-8 text-center text-xs text-[var(--secondary)]">
             Chưa có hoạt động nào gần đây
           </div>
         ) : (

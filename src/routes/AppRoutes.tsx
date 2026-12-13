@@ -100,7 +100,7 @@ export function AppRoutes() {
         <Navigate to={{ pathname: '/login', search: location.search, hash: location.hash }} state={state} replace />
       )} />
       <Route element={<RequireAuth initialized={initialized} user={user} />}>
-        <Route path="/home" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <HomePage user={user!} onLogout={logout} />} />
+        <Route path="/home" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin" replace /> : <HomePage user={user!} />} />
         <Route path="/contracts" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin/contracts" replace /> : <UserContractsPage user={user!} onLogout={logout} />} />
         <Route path="/contracts/:contractId" element={user?.platformRole === 'ADMIN' ? <Navigate to="/admin/contracts" replace /> : <UserContractsPage user={user!} onLogout={logout} />} />
         <Route element={<>

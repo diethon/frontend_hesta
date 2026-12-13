@@ -48,7 +48,6 @@ import { notify } from '../ui/notify';
 
 interface HomePageProps {
   user: UserResponse;
-  onLogout: () => void;
 }
 
 function retainSelectedHome(
@@ -84,7 +83,6 @@ function isDeviceOn(d: DeviceResponse): boolean {
 
 export const HomePage: React.FC<HomePageProps> = ({
   user,
-  onLogout,
 }) => {
   // Hooks called unconditionally at top of component
   const dispatch = useAppDispatch();
@@ -438,15 +436,13 @@ export const HomePage: React.FC<HomePageProps> = ({
   const lights = devices.filter((device) =>
     device.homeId === userHome?.homeId && (device.deviceType === 'LIGHT' || device.deviceType === 'LED_RGB')
   );
+  const controllableLights = lights.filter((device) =>
+    device.accessLevel !== 'VIEW' && device.accessLevel !== 'NONE' && device.status !== 'UNCLAIMED'
+  );
 
   // Turn off all lights quick handler
   const handleTurnOffAllLights = async () => {
-    const activeLights = devices.filter((d) => {
-      if (d.accessLevel === 'VIEW' || d.accessLevel === 'NONE') return false;
-      const isLight = d.deviceType === 'LIGHT' || d.deviceType === 'LED_RGB';
-      const isPowerOn = d.currentState?.power === 'ON' || d.currentState?.power === true;
-      return isLight && isPowerOn;
-    });
+    const activeLights = controllableLights.filter(isDeviceOn);
 
     if (activeLights.length === 0) {
       notify.info('Không có đèn nào đang bật.');
@@ -545,8 +541,6 @@ export const HomePage: React.FC<HomePageProps> = ({
           onSelectHome={(h) => setUserHome(h)}
           onOpenCreateHome={() => setIsCreateModalOpen(true)}
           onOpenRenameHome={(h) => handleOpenRename(h)}
-          onOpenProfile={() => navigate('/profile')}
-          onLogout={onLogout}
           avgTemp={avgTemp}
           avgHum={avgHum}
           totalDevices={devices.length}
@@ -607,7 +601,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <HomeQuickScenes
               homeId={userHome?.homeId}
               scenes={scenes}
-              onTurnOffAllLights={handleTurnOffAllLights}
+              onTurnOffAllLights={controllableLights.length > 0 ? handleTurnOffAllLights : undefined}
               onOpenSceneManagement={() => {
                 if (userHome?.homeId) {
                   navigate(`/homes/${encodeURIComponent(userHome.homeId)}/scenes`);

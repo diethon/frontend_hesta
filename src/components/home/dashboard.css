@@ -240,8 +240,15 @@ main {
   color: var(--text);
 }
 
+.topbar.home-topbar {
+  height: auto;
+  min-height: 64px;
+  gap: 8px;
+}
+
 .topbar-greeting {
   display: grid;
+  min-width: 0;
   gap: 0;
 }
 

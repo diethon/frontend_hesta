@@ -1,11 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router';
+import { AccountMenu } from '../ui/AccountMenu';
 import { Icon, IconButton } from './HomeIcons';
 import type { UserResponse } from '../../types/auth';
 import type { HomeSummary } from '../../services/homeApi';
 import { VoiceAssistantButton } from '../ui/VoiceAssistant';
 import { NotificationBell } from '../notification/NotificationBell';
-import { Sparkles, X, Pencil, Plus, Home, FileText } from 'lucide-react';
+import { Pencil, Plus, Home } from 'lucide-react';
 
 export type HomeOption = HomeSummary;
 
@@ -16,8 +16,6 @@ interface DashboardTopBarProps {
   onSelectHome: (home: HomeOption) => void;
   onOpenCreateHome: () => void;
   onOpenRenameHome: (home: HomeOption) => void;
-  onOpenProfile: () => void;
-  onLogout: () => void;
   onSearchClick?: () => void;
   avgTemp?: number | null;
   avgHum?: number | null;
@@ -33,26 +31,18 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
   onSelectHome,
   onOpenCreateHome,
   onOpenRenameHome,
-  onOpenProfile,
-  onLogout,
   onSearchClick,
   avgTemp,
   avgHum,
   totalDevices,
   onlineDevices,
 }) => {
-  const navigate = useNavigate();
-  const [isAvatarMenuOpen, setIsAvatarMenuOpen] = useState(false);
   const [isHomeMenuOpen, setIsHomeMenuOpen] = useState(false);
-  const avatarRef = useRef<HTMLDivElement>(null);
   const homeRef = useRef<HTMLDivElement>(null);
 
   // Close menus on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (avatarRef.current && !avatarRef.current.contains(e.target as Node)) {
-        setIsAvatarMenuOpen(false);
-      }
       if (homeRef.current && !homeRef.current.contains(e.target as Node)) {
         setIsHomeMenuOpen(false);
       }
@@ -98,7 +88,7 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
   };
 
   return (
-    <header className="topbar">
+    <header className="topbar home-topbar">
       {/* Hidden native voice trigger to preserve voice engine pipeline */}
       <div className="sr-only">
         <VoiceAssistantButton />
@@ -106,8 +96,8 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
 
       <div className="topbar-greeting">
         <span className="eyebrow">{dateFormatted}</span>
-        <div className="flex items-center gap-3">
-          <h2>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+          <h2 className="max-w-full truncate max-sm:w-full">
             {greeting}, {userFirstName}
           </h2>
 
@@ -222,68 +212,7 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
           <NotificationBell />
         </div>
 
-        {/* User Profile Avatar with Menu */}
-        <div className="relative" ref={avatarRef}>
-          <button
-            type="button"
-            className="avatar"
-            aria-label="Tài khoản cá nhân"
-            title={user.fullName || 'Tài khoản'}
-            onClick={() => setIsAvatarMenuOpen(!isAvatarMenuOpen)}
-          >
-            {userInitial}
-          </button>
-
-          {isAvatarMenuOpen && (
-            <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-[var(--solid)] border border-[var(--border)] shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-              <div className="px-4 py-2 border-b border-[var(--border)]">
-                <p className="truncate text-sm font-bold text-[var(--text)]">
-                  {user.fullName}
-                </p>
-                <p className="truncate text-xs text-[var(--secondary)]">{user.email}</p>
-              </div>
-
-              <div className="p-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAvatarMenuOpen(false);
-                    navigate('/contracts');
-                  }}
-                  className="w-full text-left px-3 py-2 text-xs font-semibold text-[var(--text)] hover:bg-[var(--g1)] rounded-xl transition-colors flex items-center gap-2 cursor-pointer"
-                >
-                  <FileText className="w-4 h-4 text-primary" />
-                  <span>Hợp đồng lắp đặt</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAvatarMenuOpen(false);
-                    onOpenProfile();
-                  }}
-                  className="w-full text-left px-3 py-2 text-xs font-semibold text-[var(--text)] hover:bg-[var(--g1)] rounded-xl transition-colors flex items-center gap-2 cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4 text-primary" />
-                  <span>Hồ sơ & Bảo mật</span>
-                </button>
-              </div>
-
-              <div className="border-t border-[var(--border)] p-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAvatarMenuOpen(false);
-                    onLogout();
-                  }}
-                  className="w-full text-left px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-500/10 rounded-xl transition-colors flex items-center gap-2 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                  <span>Đăng xuất</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+        <AccountMenu initial={userInitial} />
       </div>
     </header>
   );

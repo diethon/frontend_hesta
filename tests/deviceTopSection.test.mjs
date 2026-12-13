@@ -169,6 +169,14 @@ test('DevicesOverviewStrip renders loaded values and captions correctly', () => 
   assert.match(html, /Chi tiết/);
 });
 
+test('DevicesOverviewStrip avoids device status claims for an empty home', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(DevicesOverviewStrip, { onlineCount: 0, totalCount: 0, offlineCount: 0, activeCount: 0 })
+  );
+  assert.match(html, /Chưa có thiết bị/);
+  assert.doesNotMatch(html, /Tất cả trực tuyến|Tất cả đang tắt/);
+});
+
 test('DevicesOverviewStrip renders zero/inactive captions accurately', () => {
   const html = renderToStaticMarkup(
     React.createElement(DevicesOverviewStrip, {

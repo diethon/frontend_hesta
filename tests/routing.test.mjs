@@ -165,6 +165,14 @@ test('home navigation keeps all menu entries and the same order on feature pages
   }
 });
 
+test('account avatar is an interactive disclosure on each user header', () => {
+  for (const path of ['/home', '/home/home-1/devices', '/home/home-1/energy',
+    '/homes/home-1/members', '/homes/home-1/security', '/homes/home-1/maintenance', '/contracts']) {
+    const html = renderRoute(path, user);
+    assert.match(html, /<button[^>]*aria-label="Tài khoản cá nhân"[^>]*aria-expanded="false"/, path);
+  }
+});
+
 test('Members page renders a single header and a single mic/bell/avatar cluster', () => {
   const html = renderRoute('/homes/home-1/members', user);
   const headers = html.match(/<header class="[^"]*topbar[^"]*"/g) || [];
