@@ -11,6 +11,7 @@ import { MemberRow } from './MemberRow';
 import { sanitizeMemberName } from './MemberCard';
 import { MemberPanel } from './MemberPanel';
 import { InviteMemberModal } from './InviteMemberModal';
+import { VoiceOwnerSection } from './VoiceOwnerSection';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { Icon, IconButton } from '../home/HomeIcons';
 
@@ -350,6 +351,9 @@ export function MemberPage({ embeddedHomeId, embeddedUserRole }: MemberPageProps
           )}
         </div>
       )}
+
+      {/* Giọng chủ nhà: bật/tắt xác thực, thu giọng mẫu bằng mic Pi */}
+      {homeId && <VoiceOwnerSection homeId={homeId} />}
 
       {/* Member Details Right Panel */}
       <MemberPanel
