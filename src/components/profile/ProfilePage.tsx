@@ -12,13 +12,18 @@ import { ProfileInfoForm } from './ProfileInfoForm';
 import { ChangePasswordForm } from './ChangePasswordForm';
 import { NotificationPreferencesTab } from './NotificationPreferencesTab';
 import { getMyHomes } from '../../services/homeApi';
+import { VoiceOwnerSection } from '../member/VoiceOwnerSection';
+import { VOICE_SETTINGS_ENABLED } from '../../services/voiceOwnerApi';
 
-type Section = 'info' | 'security' | 'notifications';
+type Section = 'info' | 'security' | 'notifications' | 'voice';
 
 const SECTIONS: Array<{ id: Section; icon: IconName; label: string; title: string; description: string }> = [
   { id: 'info', icon: 'users', label: 'Thông tin cá nhân', title: 'Thông tin cá nhân', description: 'Tên và số điện thoại hiển thị với các thành viên trong nhà.' },
   { id: 'security', icon: 'lock', label: 'Bảo mật', title: 'Bảo mật & mật khẩu', description: 'Đổi mật khẩu định kỳ để giữ tài khoản an toàn.' },
   { id: 'notifications', icon: 'bell', label: 'Thông báo', title: 'Cài đặt thông báo', description: 'Chọn loại thông báo HESTA gửi cho bạn.' },
+  ...(VOICE_SETTINGS_ENABLED
+    ? [{ id: 'voice' as const, icon: 'mic' as IconName, label: 'Giọng nói', title: 'Giọng chủ nhà', description: 'Thiết bị nghe trong nhà chỉ phản hồi giọng của những người đã đăng ký.' }]
+    : []),
 ];
 
 const SECURITY_TIPS = [
@@ -50,7 +55,7 @@ export const ProfilePage: React.FC<{
   const homeId = currentHomeId ?? fallbackHomeId;
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get('tab');
-  const section: Section = requested === 'security' || requested === 'notifications' ? requested : 'info';
+  const section: Section = SECTIONS.some((item) => item.id === requested) ? (requested as Section) : 'info';
   const active = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0];
   const userInitial = user.fullName?.trim()
     ? user.fullName.trim().split(' ').slice(-1)[0]?.charAt(0).toUpperCase() || 'M'
@@ -184,6 +189,9 @@ export const ProfilePage: React.FC<{
                 </div>
               )}
               {section === 'notifications' && <NotificationPreferencesTab />}
+              {section === 'voice' && (homeId
+                ? <VoiceOwnerSection homeId={homeId} variant="settings" />
+                : <p className="text-sm text-[#475569]">Bạn cần thuộc một nhà để cài đặt giọng.</p>)}
             </div>
           </section>
         </div>
