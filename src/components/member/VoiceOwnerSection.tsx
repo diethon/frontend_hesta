@@ -22,13 +22,17 @@ import { Icon } from '../home/HomeIcons';
 
 interface Props {
   homeId: string;
+  /** debug: bản thử trên trang Thành viên (hiện điểm, số câu). settings: bản gọn cho trang Cài đặt. */
+  variant?: 'debug' | 'settings';
 }
 
 const btn = 'h-9 px-4 rounded-xl text-xs font-semibold transition-all inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
 const btnPrimary = `${btn} bg-[var(--accent)] text-white hover:opacity-90 shadow-sm`;
 const btnGhost = `${btn} border border-[var(--border)] text-[var(--text)] hover:bg-[var(--muted)]/50`;
 
-export function VoiceOwnerSection({ homeId }: Props) {
+export function VoiceOwnerSection({ homeId, variant = 'debug' }: Props) {
+  const debug = variant === 'debug';
+  const card = debug ? 'glass-g1 rounded-[24px] border border-[var(--border)] shadow-card' : '';
   const authUser = useAppSelector((state) => state.auth.user);
   const [status, setStatus] = useState<VoiceOwnerStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +103,7 @@ export function VoiceOwnerSection({ homeId }: Props) {
 
   if (loading) {
     return (
-      <section className="glass-g1 rounded-[24px] border border-[var(--border)] shadow-card p-5 animate-pulse" aria-busy="true">
+      <section className={`${card} ${debug ? 'p-5' : ''} animate-pulse`} aria-busy="true">
         <div className="w-40 h-4 rounded bg-[var(--muted)]" />
         <div className="w-72 h-3 rounded bg-[var(--muted)] mt-3" />
       </section>
@@ -108,8 +112,8 @@ export function VoiceOwnerSection({ homeId }: Props) {
 
   if (error || !status) {
     return (
-      <section className="glass-g1 rounded-[24px] border border-[var(--border)] shadow-card p-5 space-y-3" aria-label="Giọng chủ nhà">
-        <SectionTitle />
+      <section className={`${card} ${debug ? 'p-5' : ''} space-y-3`} aria-label="Giọng chủ nhà">
+        {debug && <SectionTitle />}
         <p className="text-xs text-rose-600">{error}</p>
         <button type="button" className={btnGhost} onClick={() => { setLoading(true); void load(); }}>
           <Icon name="refresh" size={14} />
@@ -122,10 +126,10 @@ export function VoiceOwnerSection({ homeId }: Props) {
   const noPeople = status.people.length === 0;
 
   return (
-    <section className="glass-g1 rounded-[24px] border border-[var(--border)] shadow-card p-4 sm:p-5 space-y-4" aria-label="Giọng chủ nhà">
+    <section className={`${card} ${debug ? 'p-4 sm:p-5' : ''} space-y-4`} aria-label="Giọng chủ nhà">
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1 min-w-0">
-          <SectionTitle />
+          {debug ? <SectionTitle /> : <p className="text-sm font-semibold text-[var(--text)]">Chỉ nhận giọng đã đăng ký</p>}
           <p className="text-xs text-[var(--secondary)] max-w-xl">
             Khi bật, thiết bị nghe trong nhà chỉ phản hồi “Hét ta ơi” từ những giọng đã đăng ký bên dưới.
           </p>
@@ -159,7 +163,9 @@ export function VoiceOwnerSection({ homeId }: Props) {
                 <div className="min-w-0">
                   <strong className="text-sm font-semibold text-[var(--text)] block truncate">{p.name}</strong>
                   <span className="text-[11px] text-[var(--secondary)]">
-                    {p.clips} câu mẫu · {p.wakeClips} câu gọi{p.learnedClips ? ` · tự học ${p.learnedClips}` : ''}{p.updated ? ` · cập nhật ${p.updated}` : ''}
+                    {debug
+                      ? <>{p.clips} câu mẫu · {p.wakeClips} câu gọi{p.learnedClips ? ` · tự học ${p.learnedClips}` : ''}{p.updated ? ` · cập nhật ${p.updated}` : ''}</>
+                      : p.updated ? `Đăng ký ${p.updated}` : 'Đã đăng ký'}
                   </span>
                 </div>
               </div>
@@ -193,7 +199,7 @@ export function VoiceOwnerSection({ homeId }: Props) {
         )}
       </div>
 
-      {testResult && <TestResultNote result={testResult} />}
+      {testResult && <TestResultNote result={testResult} showScore={debug} />}
       {!status.canManage && (
         <p className="text-[11px] text-[var(--secondary)]">Chỉ chủ nhà mới thay đổi được phần này.</p>
       )}
@@ -203,6 +209,7 @@ export function VoiceOwnerSection({ homeId }: Props) {
           homeId={homeId}
           status={status}
           defaultName={authUser?.fullName?.trim() || ''}
+          showScore={debug}
           onClose={(changed) => {
             setWizardOpen(false);
             if (changed) void load();
@@ -250,28 +257,29 @@ function Switch({ checked, disabled, onChange, label }: { checked: boolean; disa
   );
 }
 
-function TestResultNote({ result }: { result: VoiceTestResult }) {
+function TestResultNote({ result, showScore }: { result: VoiceTestResult; showScore: boolean }) {
   if (!result.ok) {
     return <p className="text-xs rounded-xl px-3 py-2 bg-rose-500/10 text-rose-700 border border-rose-500/20">{result.error}</p>;
   }
-  const score = `điểm ${result.score?.toFixed(2)}, ngưỡng ${result.threshold?.toFixed(2)}`;
+  const score = showScore ? ` (điểm ${result.score?.toFixed(2)}, ngưỡng ${result.threshold?.toFixed(2)})` : '';
   return result.accepted ? (
     <p className="text-xs rounded-xl px-3 py-2 bg-emerald-500/10 text-emerald-700 border border-emerald-500/20">
-      Nhận ra giọng của <strong>{result.speaker}</strong> ({score}).
+      Nhận ra giọng của <strong>{result.speaker}</strong>{score}.
     </p>
   ) : (
     <p className="text-xs rounded-xl px-3 py-2 bg-amber-500/10 text-amber-700 border border-amber-500/20">
-      Không khớp giọng nào đã đăng ký ({score}). Khi xác thực đang bật, câu gọi này sẽ bị bỏ qua.
+      Không khớp giọng nào đã đăng ký{score}. Khi xác thực đang bật, câu gọi này sẽ bị bỏ qua.
     </p>
   );
 }
 
 type StepState = { ok: boolean; message: string } | null;
 
-function EnrollWizard({ homeId, status, defaultName, onClose }: {
+function EnrollWizard({ homeId, status, defaultName, showScore, onClose }: {
   homeId: string;
   status: VoiceOwnerStatus;
   defaultName: string;
+  showScore: boolean;
   onClose: (changed: boolean) => void;
 }) {
   const steps = useMemo(() => buildEnrollSteps(status.prompts), [status.prompts]);
@@ -373,9 +381,11 @@ function EnrollWizard({ homeId, status, defaultName, onClose }: {
         <div className="space-y-3">
           <p className="text-sm font-semibold text-emerald-700">Đã lưu giọng của {finished.name}.</p>
           <p className="text-xs text-[var(--secondary)]">
-            {finished.clips} câu mẫu, {finished.wakeClips} câu gọi. Điểm tự kiểm tra thấp nhất {finished.selfScoreMin.toFixed(2)}
-            {' '}(ngưỡng {finished.threshold.toFixed(2)}).
-            {finished.selfScoreMin < finished.threshold && ' Có câu gọi dưới ngưỡng; nên thu lại ở chỗ yên tĩnh hơn.'}
+            {showScore && <>{finished.clips} câu mẫu, {finished.wakeClips} câu gọi. Điểm tự kiểm tra thấp nhất {finished.selfScoreMin.toFixed(2)}
+            {' '}(ngưỡng {finished.threshold.toFixed(2)}).</>}
+            {finished.selfScoreMin < finished.threshold
+              ? ' Có câu gọi chưa rõ; nên thu lại ở chỗ yên tĩnh hơn.'
+              : !showScore && ' Bấm “Thử giọng” để kiểm tra.'}
           </p>
           <button type="button" className={btnPrimary} onClick={() => onClose(true)}>Xong</button>
         </div>

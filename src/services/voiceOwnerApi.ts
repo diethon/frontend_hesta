@@ -146,3 +146,6 @@ export function buildEnrollSteps(prompts: VoiceOwnerStatus['prompts']): { kind: 
 export function firstPendingStep(steps: { kind: CaptureKind; index: number }[], session: SessionStatus): number {
   return steps.findIndex((s) => !session[s.kind].includes(s.index));
 }
+
+/** Mục "Giọng nói" trong Cài đặt (bản chính thức), bật mặc định. Đặt VITE_VOICE_SETTINGS_ENABLED=false để quay về bản thử trên trang Thành viên. */
+export const VOICE_SETTINGS_ENABLED = import.meta.env.VITE_VOICE_SETTINGS_ENABLED !== 'false';
