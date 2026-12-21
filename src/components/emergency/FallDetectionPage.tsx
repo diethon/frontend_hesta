@@ -23,9 +23,10 @@ export const FallDetectionPage: React.FC = () => {
   const [retry, setRetry] = useState(0);
   const checked = access && access.accessToken === accessToken && access.requestedHomeId === requestedHomeId;
   const homeId = checked ? access.homeId : undefined;
-  const { online, isLive, onLiveChange, onUnavailable } = useFallCamera(
+  const { status, online, isLive, onLiveChange, onUnavailable } = useFallCamera(
     illustrationOnly ? undefined : homeId, accessToken,
   );
+  const showIllustration = illustrationOnly || (status != null && !online);
 
   useEffect(() => {
     if (!accessToken) return;
@@ -92,7 +93,12 @@ export const FallDetectionPage: React.FC = () => {
     >
       {homeId && accessToken ? (
         <>
-          {!isLive && (
+          {!isLive && !showIllustration && (
+            <span role="status" className="text-sm text-text">
+              {status === null ? 'Đang kết nối lại camera…' : 'Đang kết nối camera…'}
+            </span>
+          )}
+          {showIllustration && (
             <>
               <img src="/camera_living_room.jpg" className="absolute inset-0 w-full h-full object-cover" alt="" />
               <span className="absolute top-4 left-4 rounded-full bg-surface text-text px-3 py-2 text-sm font-semibold shadow-sm">

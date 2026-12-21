@@ -119,7 +119,7 @@ test('session restoration happens before protected routes render', () => {
   assert.equal(redirects[0]?.replace, true);
 });
 
-test('dashboard only offers fullscreen for a camera plan and labels the preview until a frame arrives', () => {
+test('dashboard only offers fullscreen for a camera plan and shows a connection status before the first frame', () => {
   const cache = loadSource('src/services/queryCache.ts');
   const { myHomesKey } = loadSource('src/services/homeApi.ts');
   const { homeDevicesKey } = loadSource('src/services/deviceApi.ts');
@@ -137,8 +137,8 @@ test('dashboard only offers fullscreen for a camera plan and labels the preview 
     const button = html.match(/<button[^>]*aria-label="Xem camera toàn màn hình"[^>]*>/)?.[0];
     assert.ok(button);
     assert.doesNotMatch(button, /disabled/);
-    assert.match(html, /Ảnh minh họa/);
-    assert.doesNotMatch(html, /TRỰC TIẾP/);
+    assert.match(html, /Đang kết nối camera…/);
+    assert.doesNotMatch(html, /camera_living_room\.jpg|Ảnh minh họa|TRỰC TIẾP/);
     assert.match(html, /title="Tải tức thời của các thiết bị đang hoạt động\./);
     assert.match(html, />0 W</);
   } finally {
