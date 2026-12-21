@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
+import { Minimize2 } from 'lucide-react';
 import { Icon } from './HomeIcons';
 import { notify } from '../ui/notify';
 import { fallDetectionService } from '../../services/fallDetectionService';
@@ -37,6 +38,7 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
   const accessToken = useAppSelector(selectAccessToken);
   const [selectedCamera, setSelectedCamera] = useState('Camera phòng khách');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const { status, online, isLive: hasFrame, onLiveChange, onUnavailable } = useFallCamera(homeId, accessToken);
   const state = !homeId || !accessToken ? 'empty' : requestedState && requestedState !== 'live'
     ? requestedState
@@ -44,22 +46,32 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
   const illustrationOnly = selectedCamera !== 'Camera phòng khách';
   const canStream = state === 'live' && !illustrationOnly;
   const isLive = canStream && hasFrame;
+  const showIllustration = illustrationOnly || (state === 'offline' && status != null);
+  const zoomLabel = expanded ? 'Thoát toàn màn hình' : 'Xem camera toàn màn hình';
   const [alertScope, setAlertScope] = useState<{ homeId: string; userId: string } | null>(null);
   const hasFallAlert = alertScope !== null && alertScope.homeId === homeId && alertScope.userId === userId;
 
   const cameras = ['Camera phòng khách', 'Camera sân trước', 'Camera ban công'];
 
-  // Ensure browser exits document-level fullscreen if user navigated back via browser history
+  // Expand in place so the authenticated MJPEG stream and its current frame stay mounted.
   useEffect(() => {
-    if (
-      typeof document !== 'undefined' &&
-      document.fullscreenElement === document.documentElement
-    ) {
-      void document.exitFullscreen().catch(() => {
-        // Ignore exitFullscreen rejection in restricted browser contexts
-      });
-    }
-  }, []);
+    if (!expanded) return;
+    const syncFullscreen = () => {
+      if (!document.fullscreenElement) setExpanded(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.fullscreenElement) setExpanded(false);
+    };
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      window.removeEventListener('keydown', onKeyDown);
+      if (document.fullscreenElement === document.documentElement) {
+        void document.exitFullscreen().catch(() => {});
+      }
+    };
+  }, [expanded]);
 
   useEffect(() => {
     if (!homeId || !userId) return;
@@ -81,32 +93,24 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
   }, [homeId, userId]);
 
   const handleFullscreen = () => {
-    if (
-      typeof document !== 'undefined' &&
-      document.fullscreenEnabled &&
-      !document.fullscreenElement
-    ) {
-      void document.documentElement.requestFullscreen().catch(() => {
-        // Ignore fullscreen rejection in restricted browser contexts
-      });
+    setIsDropdownOpen(false);
+    setExpanded(!expanded);
+    if (!expanded && document.fullscreenEnabled && !document.fullscreenElement) {
+      // Keep SOS overlays visible. CSS also covers browsers that deny native fullscreen.
+      void document.documentElement.requestFullscreen().catch(() => {});
     }
-    navigate(
-      homeId
-        ? `/home/${encodeURIComponent(homeId)}/fall-detection`
-        : '/fall-detection',
-      { state: { illustrationOnly } },
-    );
   };
 
   return (
-    <section className={`hero camera-card camera-${state}`}>
+    <section className={`hero camera-card camera-${state}${expanded ? ' camera-expanded' : ''}`}>
       <div className="camera-viewport">
-        {state !== 'empty' && (
-          <img
-            className={isLive ? 'camera-ambient-blur' : 'camera-illustration'}
-            src="/camera_living_room.jpg"
-            alt=""
-          />
+        {state !== 'empty' && showIllustration && (
+          <img className="camera-illustration" src="/camera_living_room.jpg" alt="" />
+        )}
+        {state !== 'empty' && !showIllustration && !isLive && (
+          <span role="status" className="rounded-xl bg-surface px-4 py-2 text-sm text-text">
+            {state === 'offline' ? 'Đang kết nối lại camera…' : 'Đang kết nối camera…'}
+          </span>
         )}
 
         {canStream && homeId && accessToken && (
@@ -114,7 +118,7 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
             homeId={homeId}
             accessToken={accessToken}
             className={`camera-image ${!isLive ? 'invisible' : ''}`}
-            alt="Hình ảnh trực tiếp camera an ninh"
+            alt={expanded ? 'Camera trực tiếp toàn màn hình' : 'Hình ảnh trực tiếp camera an ninh'}
             onLiveChange={onLiveChange}
             onUnavailable={onUnavailable}
           />
@@ -136,7 +140,10 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
         )}
 
         {/* ── Top HUD Header Bar ── */}
-        {state !== 'empty' && (
+        {expanded && showIllustration && (
+          <span className="camera-illustration-label absolute top-4 left-4">Ảnh minh họa</span>
+        )}
+        {state !== 'empty' && !expanded && (
           <div className="camera-hud-header">
             <div className="camera-hud-left">
               {isLive ? (
@@ -144,9 +151,9 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
                   <span className="camera-live-dot" />
                   <span>TRỰC TIẾP</span>
                 </div>
-              ) : (
+              ) : showIllustration ? (
                 <span className="camera-illustration-label">Ảnh minh họa</span>
-              )}
+              ) : null}
 
               {/* Camera Selector Dropdown */}
               <div className="relative min-w-0" hidden={state !== 'live'}>
@@ -274,11 +281,11 @@ export const HomeHeroLiveCamera: React.FC<HomeHeroLiveCameraProps> = ({
               <button
                 type="button"
                 className="camera-control-btn"
-                aria-label="Xem camera toàn màn hình"
-                title="Xem camera toàn màn hình"
+                aria-label={zoomLabel}
+                title={expanded ? 'Thoát toàn màn hình (Esc)' : zoomLabel}
                 onClick={handleFullscreen}
               >
-                <Icon name="maximize" size={17} />
+                {expanded ? <Minimize2 size={20} /> : <Icon name="maximize" size={17} />}
               </button>
             </div>
           </div>
