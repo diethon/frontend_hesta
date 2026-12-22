@@ -3,6 +3,7 @@
  * Thu mẫu bằng mic của Pi: web chỉ ra lệnh "thu câu này", Pi thu và kiểm tra chất lượng.
  */
 import { VOICE_SERVICE_URL } from './voiceApi';
+import type { AccessLevel, AccessScope } from './homeApi';
 
 export interface VoiceOwnerPerson {
   name: string;
@@ -12,6 +13,16 @@ export interface VoiceOwnerPerson {
   learnedClips?: number;
   created?: string | null;
   updated?: string | null;
+  /** Phân quyền thiết bị của giọng này (ALL = toàn quyền, CUSTOM = theo phòng/thiết bị). */
+  accessScope?: AccessScope;
+}
+
+/** Phân quyền theo giọng — cùng dạng với phân quyền tài khoản thành viên. */
+export interface VoiceAccess {
+  name: string;
+  scope: AccessScope;
+  rooms: { roomId: string; level: AccessLevel }[];
+  devices: { deviceId: string; level: AccessLevel }[];
 }
 
 export interface VoiceOwnerStatus {
@@ -130,6 +141,14 @@ export function cancelEnrollment(homeId: string, name: string): Promise<{ ok: bo
 
 export function removeVoiceOwner(homeId: string, name: string): Promise<{ ok: boolean }> {
   return call(`/people/${encodeURIComponent(name)}${q({ homeId })}`, { method: 'DELETE' });
+}
+
+export function getVoiceAccess(homeId: string, name: string): Promise<VoiceAccess> {
+  return call(`/access${q({ homeId, name })}`);
+}
+
+export function saveVoiceAccess(homeId: string, access: VoiceAccess): Promise<VoiceAccess> {
+  return call('/access', { method: 'PUT', body: JSON.stringify({ homeId, ...access }) });
 }
 
 export function testVoiceOwner(homeId: string): Promise<VoiceTestResult> {
