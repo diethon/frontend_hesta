@@ -19,6 +19,7 @@ import {
 import { notify } from '../ui/notify';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { Icon } from '../home/HomeIcons';
+import { VoiceAccessPanel } from './VoiceAccessPanel';
 
 interface Props {
   homeId: string;
@@ -39,6 +40,8 @@ export function VoiceOwnerSection({ homeId, variant = 'debug' }: Props) {
   const [loading, setLoading] = useState(true);
   const [toggling, setToggling] = useState(false);
   const [toRemove, setToRemove] = useState<VoiceOwnerPerson | null>(null);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [accessFor, setAccessFor] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -164,7 +167,8 @@ export function VoiceOwnerSection({ homeId, variant = 'debug' }: Props) {
       {!noPeople && (
         <ul className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)]">
           {status.people.map((p) => (
-            <li key={p.name} className="flex items-center justify-between gap-3 px-4 py-3">
+            <li key={p.name} className="px-4 py-3 space-y-3">
+              <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-full bg-[var(--muted)] flex items-center justify-center text-[var(--accent)] shrink-0">
                   <Icon name="mic" size={16} />
@@ -175,18 +179,66 @@ export function VoiceOwnerSection({ homeId, variant = 'debug' }: Props) {
                     {debug
                       ? <>{p.clips} câu mẫu · {p.wakeClips} câu gọi{p.learnedClips ? ` · tự học ${p.learnedClips}` : ''}{p.updated ? ` · cập nhật ${p.updated}` : ''}</>
                       : p.updated ? `Đăng ký ${p.updated}` : 'Đã đăng ký'}
+                    {' · '}
+                    {p.accessScope === 'CUSTOM' ? 'Quyền tùy chỉnh' : 'Toàn quyền'}
                   </span>
                 </div>
               </div>
               {status.canManage && (
-                <button
-                  type="button"
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-[var(--secondary)] hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
-                  aria-label={`Xóa giọng của ${p.name}`}
-                  onClick={() => setToRemove(p)}
-                >
-                  <Icon name="trash" size={16} />
-                </button>
+                <div className="relative shrink-0">
+                  <button
+                    type="button"
+                    className="w-9 h-9 rounded-xl flex items-center justify-center text-[var(--secondary)] hover:text-[var(--text)] hover:bg-[var(--muted)]/60 cursor-pointer"
+                    aria-label={`Tùy chọn cho giọng của ${p.name}`}
+                    aria-haspopup="menu"
+                    aria-expanded={menuFor === p.name}
+                    onClick={() => setMenuFor(menuFor === p.name ? null : p.name)}
+                  >
+                    <Icon name="more" size={16} />
+                  </button>
+                  {menuFor === p.name && (
+                    <>
+                      <div className="fixed inset-0 z-10" aria-hidden onClick={() => setMenuFor(null)} />
+                      <div role="menu" className="absolute right-0 top-10 z-20 w-48 rounded-xl border border-[var(--border)] bg-[var(--solid)] shadow-lg py-1 text-xs">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="w-full text-left px-3 py-2 hover:bg-[var(--muted)]/60 flex items-center gap-2 cursor-pointer text-[var(--text)]"
+                          onClick={() => {
+                            setMenuFor(null);
+                            setAccessFor(p.name);
+                          }}
+                        >
+                          <Icon name="lock" size={14} />
+                          <span>Phân quyền thiết bị</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="w-full text-left px-3 py-2 hover:bg-rose-500/10 flex items-center gap-2 cursor-pointer text-rose-600"
+                          onClick={() => {
+                            setMenuFor(null);
+                            setToRemove(p);
+                          }}
+                        >
+                          <Icon name="trash" size={14} />
+                          <span>Xóa giọng</span>
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+              </div>
+              {accessFor === p.name && (
+                <VoiceAccessPanel
+                  homeId={homeId}
+                  name={p.name}
+                  onClose={(changed) => {
+                    setAccessFor(null);
+                    if (changed) void load();
+                  }}
+                />
               )}
             </li>
           ))}
