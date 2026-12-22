@@ -124,6 +124,8 @@ export function VoiceOwnerSection({ homeId, variant = 'debug' }: Props) {
   }
 
   const noPeople = status.people.length === 0;
+  const maxPeople = status.maxPeople;
+  const isFull = maxPeople != null && status.people.length >= maxPeople;
 
   return (
     <section className={`${card} ${debug ? 'p-4 sm:p-5' : ''} space-y-4`} aria-label="Giọng chủ nhà">
@@ -149,6 +151,13 @@ export function VoiceOwnerSection({ homeId, variant = 'debug' }: Props) {
       {status.enabled && noPeople && (
         <p className="text-xs rounded-xl px-3 py-2 bg-amber-500/10 text-amber-700 border border-amber-500/20">
           Chưa có ai đăng ký giọng nên mọi người vẫn gọi được. Hãy thêm giọng của bạn.
+        </p>
+      )}
+
+      {maxPeople != null && (
+        <p className="text-[11px] text-[var(--secondary)]">
+          Đã đăng ký {status.people.length}/{maxPeople} giọng
+          {isFull && status.canManage ? '. Muốn thêm người mới, hãy xóa bớt một giọng (thu lại giọng đã có vẫn được).' : ''}
         </p>
       )}
 
@@ -293,6 +302,7 @@ function EnrollWizard({ homeId, status, defaultName, showScore, onClose }: {
   const [finished, setFinished] = useState<FinishResult | null>(null);
 
   const exists = status.people.some((p) => p.name === name.trim());
+  const blockedNew = !exists && status.maxPeople != null && status.people.length >= status.maxPeople;
   const enrollOk = done.enroll.length;
   const wakeOk = done.wake.length;
   const canFinish = enrollOk >= status.minEnroll && wakeOk >= status.minWake;
@@ -372,8 +382,13 @@ function EnrollWizard({ homeId, status, defaultName, showScore, onClose }: {
             />
           </label>
           {exists && <p className="text-[11px] text-amber-700">Đã có giọng “{name.trim()}”. Thu xong sẽ thay mẫu cũ.</p>}
+          {blockedNew && name.trim() && (
+            <p className="text-[11px] text-rose-600">
+              Đã đủ {status.maxPeople} giọng chủ nhà. Chỉ thu lại được giọng đã có, hoặc xóa bớt một giọng trước.
+            </p>
+          )}
           <div className="flex gap-2">
-            <button type="button" className={btnPrimary} disabled={!name.trim()} onClick={start}>Bắt đầu</button>
+            <button type="button" className={btnPrimary} disabled={!name.trim() || blockedNew} onClick={start}>Bắt đầu</button>
             <button type="button" className={btnGhost} onClick={() => onClose(false)}>Hủy</button>
           </div>
         </div>
