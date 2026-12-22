@@ -22,6 +22,8 @@ export interface VoiceOwnerStatus {
   prompts: { enroll: string[]; wake: string[] };
   minEnroll: number;
   minWake: number;
+  /** Số giọng chủ nhà tối đa (server cũ không gửi → coi như không giới hạn). */
+  maxPeople?: number;
 }
 
 export type CaptureKind = 'enroll' | 'wake';
