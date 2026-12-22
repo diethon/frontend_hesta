@@ -101,3 +101,23 @@ test('enrollment steps resume from the first missing sentence', () => {
   assert.equal(api.firstPendingStep(steps, { enroll: [2], wake: [] }), 0);
   assert.equal(api.firstPendingStep(steps, { enroll: [1, 2], wake: [1, 2, 3] }), -1);
 });
+
+test('voice access API reads and saves per-voice device permissions', async () => {
+  const access = {
+    name: 'Việt',
+    scope: 'CUSTOM',
+    rooms: [{ roomId: 'room-pk', level: 'CONTROL' }],
+    devices: [{ deviceId: 'ac-pn', level: 'VIEW' }],
+  };
+  reply = () => ({ status: 200, body: access });
+  assert.deepEqual(await api.getVoiceAccess('home-1', 'Việt'), access);
+  await api.saveVoiceAccess('home-1', access);
+  assert.deepEqual(calls.map(({ url, init }) => `${init.method ?? 'GET'} ${url.pathname}`), [
+    'GET /api/voice/speaker/access',
+    'PUT /api/voice/speaker/access',
+  ]);
+  assert.equal(calls[0].url.searchParams.get('name'), 'Việt');
+  assert.equal(calls[0].url.searchParams.get('homeId'), 'home-1');
+  assert.deepEqual(JSON.parse(calls[1].init.body), { homeId: 'home-1', ...access });
+  assert.ok(calls.every(({ init }) => init.headers.Authorization === 'Bearer owner-token'));
+});
