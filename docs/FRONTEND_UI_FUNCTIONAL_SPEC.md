@@ -267,6 +267,7 @@ Hành động trong kịch bản:
 - `MEMBER` chỉ xem danh sách.
 - `OWNER` có thể mời thành viên, đổi vai trò mỗi người giữa `OWNER` và `MEMBER`, hoặc xóa thành viên.
 - Xóa thành viên cần xác nhận trước; thành công tải lại danh sách.
+- `OWNER` có thể tự rời nhà (có bước xác nhận) khi nhà còn ít nhất một `OWNER` khác; thành công chuyển về `/home`.
 - Đổi vai trò thành công tải lại danh sách.
 - Front-end hiện không tự loại trừ chính người dùng khỏi các thao tác đổi quyền/xóa; backend là nơi quyết định quyền hợp lệ cuối cùng.
 
@@ -458,6 +459,7 @@ Phần này là hàng rào để tránh thay đổi logic trong lúc làm giao d
 | Home | `POST /homes/{homeId}/invitations?email=...` | Tạo/gửi lời mời email |
 | Home | `PUT /homes/{homeId}/members/{memberId}/role?role=...` | Đổi vai trò |
 | Home | `DELETE /homes/{homeId}/members/{memberId}` | Xóa thành viên |
+| Home | `DELETE /homes/{homeId}/members/me` | Chủ nhà tự rời nhà |
 | Home | `POST /homes/join?codeOrToken=...` | Tham gia nhà |
 | Device | `GET /homes/{homeId}/devices` | Tất cả thiết bị trong nhà |
 | Device | `GET /rooms/{roomId}/devices` | Thiết bị theo phòng |

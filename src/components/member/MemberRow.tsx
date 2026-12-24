@@ -7,18 +7,22 @@ export interface MemberRowProps {
   member: HomeMember;
   isCurrentUser: boolean;
   canManage: boolean;
+  canLeave: boolean;
   onViewDetails: (member: HomeMember) => void;
   onChangeRole: (member: HomeMember) => void;
   onRequestRemove: (member: HomeMember) => void;
+  onRequestLeave: () => void;
 }
 
 export const MemberRow: React.FC<MemberRowProps> = ({
   member,
   isCurrentUser,
   canManage,
+  canLeave,
   onViewDetails,
   onChangeRole,
   onRequestRemove,
+  onRequestLeave,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [openUpward, setOpenUpward] = useState(false);
@@ -166,7 +170,7 @@ export const MemberRow: React.FC<MemberRowProps> = ({
         )}
 
         {/* "⋯" Action Menu (44px target) or Reserved Spacer */}
-        {canManage ? (
+        {canManage || canLeave ? (
           <div
             className="row-menu relative shrink-0"
             ref={menuRef}
@@ -203,18 +207,20 @@ export const MemberRow: React.FC<MemberRowProps> = ({
                   <Icon name="search" size={14} className="text-[var(--secondary)] shrink-0" />
                   <span>Xem chi tiết</span>
                 </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[var(--text)] hover:bg-[var(--muted)] transition-colors text-left cursor-pointer"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onChangeRole(member);
-                  }}
-                >
-                  <Icon name="shield" size={14} className="text-[var(--secondary)] shrink-0" />
-                  <span>Đổi vai trò</span>
-                </button>
+                {canManage && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[var(--text)] hover:bg-[var(--muted)] transition-colors text-left cursor-pointer"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onChangeRole(member);
+                    }}
+                  >
+                    <Icon name="shield" size={14} className="text-[var(--secondary)] shrink-0" />
+                    <span>Đổi vai trò</span>
+                  </button>
+                )}
                 <div className="my-1 border-t border-[var(--border)]" />
                 <button
                   type="button"
@@ -222,11 +228,12 @@ export const MemberRow: React.FC<MemberRowProps> = ({
                   className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-500/10 transition-colors text-left cursor-pointer"
                   onClick={() => {
                     setMenuOpen(false);
-                    onRequestRemove(member);
+                    if (canLeave) onRequestLeave();
+                    else onRequestRemove(member);
                   }}
                 >
-                  <Icon name="trash" size={14} className="text-rose-600 shrink-0" />
-                  <span>Xóa khỏi nhà</span>
+                  <Icon name={canLeave ? 'logout' : 'trash'} size={14} className="text-rose-600 shrink-0" />
+                  <span>{canLeave ? 'Rời khỏi nhà' : 'Xóa khỏi nhà'}</span>
                 </button>
               </div>
             )}
