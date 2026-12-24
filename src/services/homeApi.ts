@@ -117,6 +117,12 @@ export const removeMember = async (homeId: string, memberId: string) => {
   return response.data.result;
 };
 
+/** The signed-in owner leaves the home; the backend rejects this for the last owner. */
+export const leaveHome = async (homeId: string): Promise<void> => {
+  await apiClient.delete(`/homes/${homeId}/members/me`);
+  invalidateCache(myHomesKey());
+};
+
 export const getMemberAccess = async (
   homeId: string,
   userId: string

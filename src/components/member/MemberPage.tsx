@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useAppSelector } from '../../store/hooks';
-import { getHomeMembers, updateMemberRole, removeMember, getMyHomes, type HomeMember } from '../../services/homeApi';
+import { getHomeMembers, updateMemberRole, removeMember, leaveHome, getMyHomes, type HomeMember } from '../../services/homeApi';
 import { getErrorMessage } from '../../utils/errors';
 import { notify } from '../ui/notify';
 import { DashboardNavRail } from '../home/DashboardNavRail';
@@ -60,6 +60,8 @@ export function MemberPage({ embeddedHomeId, embeddedUserRole }: MemberPageProps
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [memberToRemove, setMemberToRemove] = useState<HomeMember | null>(null);
   const [removingMember, setRemovingMember] = useState(false);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   const inviteButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -153,6 +155,31 @@ export function MemberPage({ embeddedHomeId, embeddedUserRole }: MemberPageProps
       notify.error(msg);
     } finally {
       setRemovingMember(false);
+    }
+  };
+
+  // The signed-in owner leaves this home; the home must keep at least one other owner
+  const handleRequestLeave = () => {
+    if (ownerCount <= 1) {
+      notify.warning('Bạn là chủ nhà duy nhất. Hãy cấp quyền Chủ nhà cho người khác trước khi rời.');
+      return;
+    }
+    setLeaveConfirmOpen(true);
+  };
+
+  const handleConfirmLeave = async () => {
+    setLeaving(true);
+    try {
+      await leaveHome(homeId);
+      notify.success('Bạn đã rời khỏi nhà');
+      navigate('/home', { replace: true });
+    } catch (err: unknown) {
+      notify.error(getErrorMessage(err, 'Không thể rời khỏi nhà'));
+      setLeaveConfirmOpen(false);
+      // The owner list may be stale (e.g. the other owner has just left)
+      void loadMembers();
+    } finally {
+      setLeaving(false);
     }
   };
 
@@ -306,6 +333,7 @@ export function MemberPage({ embeddedHomeId, embeddedUserRole }: MemberPageProps
                 member={member}
                 isCurrentUser={isCurrentUser}
                 canManage={canManage}
+                canLeave={isCurrentUser && isOwner}
                 onViewDetails={(m) => {
                   setSelectedMember(m);
                   setPanelOpen(true);
@@ -317,6 +345,7 @@ export function MemberPage({ embeddedHomeId, embeddedUserRole }: MemberPageProps
                 onRequestRemove={(m) => {
                   setMemberToRemove(m);
                 }}
+                onRequestLeave={handleRequestLeave}
               />
             );
           })}
@@ -363,6 +392,7 @@ export function MemberPage({ embeddedHomeId, embeddedUserRole }: MemberPageProps
         isOpen={panelOpen}
         currentUserRole={currentUserRole}
         currentUserId={authUser?.id}
+        isLastOwner={ownerCount <= 1}
         onClose={() => {
           setPanelOpen(false);
           setSelectedMember(null);
@@ -371,6 +401,7 @@ export function MemberPage({ embeddedHomeId, embeddedUserRole }: MemberPageProps
         onRemoveMember={(m) => {
           setMemberToRemove(m);
         }}
+        onLeaveHome={handleRequestLeave}
         onAccessUpdated={loadMembers}
       />
 
@@ -394,6 +425,19 @@ export function MemberPage({ embeddedHomeId, embeddedUserRole }: MemberPageProps
         loading={removingMember}
         onConfirm={handleConfirmRemove}
         onCancel={() => setMemberToRemove(null)}
+      />
+
+      {/* Leave Home Confirmation Dialog */}
+      <ConfirmModal
+        isOpen={leaveConfirmOpen}
+        title="Rời khỏi nhà này?"
+        description="Bạn sẽ mất quyền chủ nhà và không điều khiển được thiết bị trong nhà này nữa. Muốn quay lại, bạn cần được chủ nhà khác mời."
+        confirmText="Rời khỏi nhà"
+        cancelText="Hủy bỏ"
+        variant="danger"
+        loading={leaving}
+        onConfirm={handleConfirmLeave}
+        onCancel={() => setLeaveConfirmOpen(false)}
       />
     </main>
   );

@@ -12,9 +12,11 @@ export interface MemberPanelProps {
   isOpen: boolean;
   currentUserRole: 'OWNER' | 'MEMBER';
   currentUserId?: string;
+  isLastOwner: boolean;
   onClose: () => void;
   onUpdateRole: (memberId: string, newRole: 'OWNER' | 'MEMBER') => Promise<void>;
   onRemoveMember: (member: HomeMember) => void;
+  onLeaveHome: () => void;
   onAccessUpdated?: () => void;
 }
 
@@ -24,9 +26,11 @@ export const MemberPanel: React.FC<MemberPanelProps> = ({
   isOpen,
   currentUserRole,
   currentUserId,
+  isLastOwner,
   onClose,
   onUpdateRole,
   onRemoveMember,
+  onLeaveHome,
   onAccessUpdated,
 }) => {
   const [selectedRole, setSelectedRole] = useState<'OWNER' | 'MEMBER'>('MEMBER');
@@ -59,6 +63,7 @@ export const MemberPanel: React.FC<MemberPanelProps> = ({
   const isOwnerViewer = currentUserRole === 'OWNER';
   const canEditRole = isOwnerViewer && !isTargetOwner && !isSelf;
   const canRemove = isOwnerViewer && !isTargetOwner && !isSelf;
+  const canLeave = isSelf && isTargetOwner;
   const hasRoleChanged = selectedRole !== member.role;
 
   const handleSaveRoleClick = () => {
@@ -300,13 +305,32 @@ export const MemberPanel: React.FC<MemberPanelProps> = ({
             </button>
           </footer>
         )}
+        {canLeave && (
+          <footer className="p-4 border-t border-[var(--border)] flex items-center justify-end gap-3 shrink-0 bg-[var(--solid)]/50">
+            {isLastOwner && (
+              <p id="leave-home-hint" className="flex-1 text-[11px] leading-relaxed text-[var(--secondary)]">
+                Bạn là chủ nhà duy nhất. Hãy cấp quyền Chủ nhà cho người khác trước khi rời.
+              </p>
+            )}
+            <button
+              type="button"
+              disabled={isLastOwner}
+              aria-describedby={isLastOwner ? 'leave-home-hint' : undefined}
+              onClick={onLeaveHome}
+              className="min-h-11 shrink-0 px-4 rounded-xl text-xs font-semibold text-error bg-error-soft hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1.5"
+            >
+              <Icon name="logout" size={14} className="text-current" />
+              <span>Rời khỏi nhà</span>
+            </button>
+          </footer>
+        )}
       </aside>
 
       {/* Confirmation Modal when promoting to OWNER */}
       <ConfirmModal
         isOpen={showPromoteConfirm}
         title={`Cấp quyền Chủ nhà cho ${displayName}?`}
-        description="Họ sẽ có toàn quyền như bạn, bao gồm quản lý thiết bị, kịch bản và xóa thành viên. Thao tác này không thể hoàn tác: chủ nhà không thể bị xóa hoặc hạ quyền."
+        description="Họ sẽ có toàn quyền như bạn, bao gồm quản lý thiết bị, kịch bản và xóa thành viên. Thao tác này không thể hoàn tác: chủ nhà không thể bị người khác xóa hoặc hạ quyền."
         confirmText="Cấp quyền Chủ nhà"
         cancelText="Hủy bỏ"
         variant="warning"
